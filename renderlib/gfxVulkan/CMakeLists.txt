@@ -1,4 +1,6 @@
-target_sources(renderlib PRIVATE
+# We will keep the Vulkan code held out from linking to agave
+# until the implementation is complete, but we must make sure it all compiles.
+add_library(agave_vulkan_device_check OBJECT
 	"${CMAKE_CURRENT_SOURCE_DIR}/Device.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Device.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/resources/Buffer.h"
@@ -9,4 +11,12 @@ target_sources(renderlib PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/resources/SampledImage.h"
 )
 
-target_link_libraries(renderlib Vulkan::Vulkan Vulkan::shaderc_combined)
+target_include_directories(agave_vulkan_device_check PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+target_link_libraries(agave_vulkan_device_check PRIVATE
+    Vulkan::Vulkan
+    Vulkan::shaderc_combined
+    spdlog::spdlog_header_only
+)
