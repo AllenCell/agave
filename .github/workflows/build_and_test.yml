@@ -3,6 +3,8 @@ on:
   push:
     branches-ignore:
       - "master"
+env:
+  VULKAN_VERSION: "1.4.363.0"
 jobs:
   docs:
     runs-on: ubuntu-latest
@@ -95,7 +97,7 @@ jobs:
           modules: qtwebsockets qtimageformats
       - uses: jakoch/install-vulkan-sdk-action@37effcfa045411f8bfbbda26df2fd1b3bf3436fa
         with:
-          vulkan_version: 1.4.363.0
+          vulkan_version: ${{ env.VULKAN_VERSION }}
           cache: true
       - name: Diagnose Vulkan SDK installation
         shell: bash
@@ -138,7 +140,7 @@ jobs:
           modules: qtwebsockets qtimageformats
       - uses: jakoch/install-vulkan-sdk-action@37effcfa045411f8bfbbda26df2fd1b3bf3436fa
         with:
-          vulkan_version: 1.4.350.1
+          vulkan_version: ${{ env.VULKAN_VERSION }}
           cache: true
       - name: Diagnose Vulkan SDK installation
         run: |
@@ -180,7 +182,7 @@ jobs:
           modules: qtwebsockets qtimageformats
       - uses: jakoch/install-vulkan-sdk-action@37effcfa045411f8bfbbda26df2fd1b3bf3436fa
         with:
-          vulkan_version: 1.4.350.0
+          vulkan_version: ${{ env.VULKAN_VERSION }}
           cache: true
       - name: Install dependencies
         shell: cmd
@@ -225,7 +227,7 @@ jobs:
           python-version: "3.12"
       - uses: jakoch/install-vulkan-sdk-action@37effcfa045411f8bfbbda26df2fd1b3bf3436fa
         with:
-          vulkan_version: 1.4.350.1
+          vulkan_version: ${{ env.VULKAN_VERSION }}
           cache: true
       - name: Install dependencies
         run: sudo apt-get install libspdlog-dev libglm-dev libgl1-mesa-dev libegl1-mesa-dev libtiff-dev libzstd-dev libcurl4-openssl-dev nasm
@@ -258,7 +260,7 @@ jobs:
           python-version: "3.12"
       - uses: jakoch/install-vulkan-sdk-action@37effcfa045411f8bfbbda26df2fd1b3bf3436fa
         with:
-          vulkan_version: 1.4.350.1
+          vulkan_version: ${{ env.VULKAN_VERSION }}
           cache: true
       - name: Install dependencies
         run: |
@@ -291,7 +293,7 @@ jobs:
           python-version: "3.12"
       - uses: jakoch/install-vulkan-sdk-action@37effcfa045411f8bfbbda26df2fd1b3bf3436fa
         with:
-          vulkan_version: 1.4.350.0
+          vulkan_version: ${{ env.VULKAN_VERSION }}
           cache: true
       - name: Install dependencies
         shell: cmd
