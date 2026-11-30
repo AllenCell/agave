@@ -3,6 +3,7 @@
 #include "Backend.h"
 #include "Device.h"
 #include "Logging.h"
+#include "VulkanUtil.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -24,45 +25,6 @@ toVkFormat(gfxApi::FramebufferColorFormat format)
       return VK_FORMAT_R32G32B32A32_SFLOAT;
   }
   return VK_FORMAT_R8G8B8A8_UNORM;
-}
-
-VkPipelineStageFlags
-stageForLayout(VkImageLayout layout)
-{
-  switch (layout) {
-    case VK_IMAGE_LAYOUT_UNDEFINED:
-      return VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
-    case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
-    case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
-      return VK_PIPELINE_STAGE_TRANSFER_BIT;
-    case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
-      return VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
-      return VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-    case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
-      return VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
-    default:
-      return VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-  }
-}
-
-VkAccessFlags
-accessForLayout(VkImageLayout layout)
-{
-  switch (layout) {
-    case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
-      return VK_ACCESS_TRANSFER_WRITE_BIT;
-    case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
-      return VK_ACCESS_TRANSFER_READ_BIT;
-    case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
-      return VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
-      return VK_ACCESS_SHADER_READ_BIT;
-    case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
-      return 0;
-    default:
-      return 0;
-  }
 }
 
 } // namespace
@@ -202,11 +164,19 @@ Framebuffer::transitionColorImage(VkCommandBuffer commandBuffer, VkImageLayout n
   barrier.subresourceRange.levelCount = 1;
   barrier.subresourceRange.baseArrayLayer = 0;
   barrier.subresourceRange.layerCount = 1;
-  barrier.srcAccessMask = accessForLayout(m_colorLayout);
-  barrier.dstAccessMask = accessForLayout(newLayout);
+  barrier.srcAccessMask = accessMaskForLayout(m_colorLayout);
+  barrier.dstAccessMask = accessMaskForLayout(newLayout);
 
-  vkCmdPipelineBarrier(
-    commandBuffer, stageForLayout(m_colorLayout), stageForLayout(newLayout), 0, 0, nullptr, 0, nullptr, 1, &barrier);
+  vkCmdPipelineBarrier(commandBuffer,
+                       pipelineStageForLayout(m_colorLayout),
+                       pipelineStageForLayout(newLayout),
+                       0,
+                       0,
+                       nullptr,
+                       0,
+                       nullptr,
+                       1,
+                       &barrier);
   m_colorLayout = newLayout;
 }
 
