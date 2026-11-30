@@ -107,7 +107,9 @@ jobs:
           find "$VULKAN_SDK/lib" -maxdepth 1 \( -name "libvulkan*" -o -name "*shaderc*" \) -print
           find "$VULKAN_SDK/bin" -maxdepth 1 -name "glslc*" -print
       - name: Install dependencies
-        run: sudo apt-get install libspdlog-dev libglm-dev libgl1-mesa-dev libegl1-mesa-dev libtiff-dev libzstd-dev libcurl4-openssl-dev nasm
+        run: |
+          sudo apt-get update
+          sudo apt-get install libspdlog-dev libglm-dev libgl1-mesa-dev libegl1-mesa-dev libtiff-dev libzstd-dev libcurl4-openssl-dev nasm
       - name: Build and test
         env:
           CC: gcc-13
@@ -230,7 +232,9 @@ jobs:
           vulkan_version: ${{ env.VULKAN_VERSION }}
           cache: true
       - name: Install dependencies
-        run: sudo apt-get install libspdlog-dev libglm-dev libgl1-mesa-dev libegl1-mesa-dev libtiff-dev libzstd-dev libcurl4-openssl-dev nasm
+        run: |
+          sudo apt-get update
+          sudo apt-get install libspdlog-dev libglm-dev libgl1-mesa-dev libegl1-mesa-dev libtiff-dev libzstd-dev libcurl4-openssl-dev nasm
       - run: python -m pip install cibuildwheel==3.3.0
       - name: Build agave_pyvk wheels
         run: python -m cibuildwheel agave_pyvk --output-dir wheelhouse
