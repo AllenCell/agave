@@ -23,7 +23,7 @@ packages = ["agave_pyvk"]
 include-package-data = true
 
 [tool.setuptools.package-data]
-agave_pyvk = ["*.pyd", "*.dll", "*.so", "*.so.*", "*.dylib", "assets/**/*"]
+agave_pyvk = ["*.pyd", "*.dll", "*.so", "*.so.*", "*.dylib", "share/vulkan/icd.d/*.json", "assets/**/*"]
 
 [tool.cibuildwheel]
 build = "cp3{11,12,13,14}-*"
