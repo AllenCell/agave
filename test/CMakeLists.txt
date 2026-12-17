@@ -34,6 +34,7 @@ target_sources(agave_test PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/test_sliceCrosshairTool.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/test_sliceViewState.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/test_version.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/test_voleState.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/test_volumeDimensions.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/test_vkFuse.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/shadersrc/readVolume.comp"

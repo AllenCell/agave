@@ -28,6 +28,9 @@ class IFileReader;
 class ViewToolbar;
 struct VolumeDimensions;
 struct LoadSpec;
+namespace vole {
+struct Session;
+}
 
 class agaveGui : public QMainWindow
 {
@@ -43,6 +46,12 @@ protected:
 
 private:
   Ui::agaveGuiClass m_ui;
+
+  // Load the image referenced by a decoded Vol-E link/JSON and apply its settings.
+  // Shows a warning and returns false if the Vol-E data cannot be represented in AGAVE.
+  bool openVole(const vole::Session& session);
+  // Returns notes about Vol-E settings that could only be approximated.
+  std::vector<std::string> applyVoleSettings(const vole::Session& session);
 
   void onImageLoaded(std::shared_ptr<ImageXYZC> image,
                      const LoadSpec& loadSpec,
@@ -64,6 +73,8 @@ private slots:
   void openDirectory();
   bool openUrl();
   void openJson();
+  void openVoleUrl();
+  void openVoleJson();
   void openRecentFile();
   void updateRecentFileActions();
   void quit();
@@ -126,6 +137,8 @@ private:
   QAction* m_openAction = nullptr;
   QAction* m_openJsonAction = nullptr;
   QAction* m_openUrlAction = nullptr;
+  QAction* m_openVoleUrlAction = nullptr;
+  QAction* m_openVoleJsonAction = nullptr;
   QAction* m_openDirectoryAction = nullptr;
   QAction* m_quitAction = nullptr;
   QAction* m_dumpJsonAction = nullptr;

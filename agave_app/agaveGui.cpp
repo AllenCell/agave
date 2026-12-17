@@ -11,6 +11,7 @@
 #include "renderlib/ImageXYZC.h"
 #include "renderlib/Logging.h"
 #include "renderlib/Status.h"
+#include "renderlib/VoleState.h"
 #include "renderlib/VolumeDimensions.h"
 #include "renderlib/CacheManager.h"
 #include "renderlib/gfxapi/Backend.h"
@@ -43,6 +44,7 @@
 #include <QSettings>
 #include <QToolBar>
 
+#include <algorithm>
 #include <filesystem>
 
 const QString darkStyleSheet = R"(
@@ -319,6 +321,14 @@ agaveGui::createActions()
   m_openJsonAction->setStatusTip(tr("Open an existing JSON settings file"));
   connect(m_openJsonAction, SIGNAL(triggered()), this, SLOT(openJson()));
 
+  m_openVoleUrlAction = new QAction(tr("Open Vol-E &Link..."), this);
+  m_openVoleUrlAction->setStatusTip(tr("Open a Vol-E share link, applying its image and settings"));
+  connect(m_openVoleUrlAction, &QAction::triggered, this, &agaveGui::openVoleUrl);
+
+  m_openVoleJsonAction = new QAction(tr("Open Vol-E JS&ON..."), this);
+  m_openVoleJsonAction->setStatusTip(tr("Open a Vol-E JSON session file, applying its image and settings"));
+  connect(m_openVoleJsonAction, &QAction::triggered, this, &agaveGui::openVoleJson);
+
   m_quitAction = new QAction(tr("&Quit"), this);
   m_quitAction->setShortcuts(QKeySequence::Quit);
   m_quitAction->setStatusTip(tr("Quit the application"));
@@ -418,6 +428,8 @@ agaveGui::createMenus()
   m_fileMenu->addAction(m_openDirectoryAction);
   m_fileMenu->addAction(m_openUrlAction);
   m_fileMenu->addAction(m_openJsonAction);
+  m_fileMenu->addAction(m_openVoleUrlAction);
+  m_fileMenu->addAction(m_openVoleJsonAction);
   m_fileMenu->addSeparator();
   m_fileMenu->addSeparator();
   m_fileMenu->addAction(m_saveImageAction);
@@ -652,6 +664,255 @@ agaveGui::openJson()
       return;
     }
   }
+}
+
+void
+agaveGui::openVoleUrl()
+{
+  QInputDialog dlg(this);
+  dlg.setInputMode(QInputDialog::TextInput);
+  dlg.setLabelText(tr("Paste a Vol-E link here:"));
+  dlg.setWindowTitle(tr("Open Vol-E Link"));
+  dlg.setTextValue("");
+  dlg.resize(500, dlg.sizeHint().height());
+  if (!dlg.exec() || dlg.textValue().trimmed().isEmpty()) {
+    LOG_DEBUG << "Canceled open Vol-E link.";
+    return;
+  }
+
+  try {
+    vole::Session session = vole::parseUrl(dlg.textValue().trimmed().toStdString());
+    openVole(session);
+  } catch (std::exception& e) {
+    LOG_ERROR << "Failed to read Vol-E link: " << e.what();
+    QMessageBox::warning(this, tr("Open Vol-E Link"), tr("Could not read the Vol-E link:\n%1").arg(e.what()));
+  }
+}
+
+void
+agaveGui::openVoleJson()
+{
+  QString dir = readRecentDirectory();
+
+  QFileDialog::Options options = QFileDialog::DontResolveSymlinks;
+#ifdef __linux__
+  options |= QFileDialog::DontUseNativeDialog;
+#endif
+  QString file =
+    QFileDialog::getOpenFileName(this, tr("Open Vol-E JSON"), dir, tr("JSON files (*.json);;All files (*)"), nullptr, options);
+  if (file.isEmpty()) {
+    return;
+  }
+
+  QFile loadFile(file);
+  if (!loadFile.open(QIODevice::ReadOnly)) {
+    QMessageBox::warning(this, tr("Open Vol-E JSON"), tr("Couldn't open %1").arg(file));
+    return;
+  }
+  QByteArray data = loadFile.readAll();
+
+  try {
+    vole::Session session = vole::parseJson(nlohmann::json::parse(data.toStdString()));
+    openVole(session);
+  } catch (std::exception& e) {
+    LOG_ERROR << "Failed to read Vol-E JSON " << file.toStdString() << ": " << e.what();
+    QMessageBox::warning(
+      this, tr("Open Vol-E JSON"), tr("Could not read %1 as Vol-E JSON:\n%2").arg(file).arg(e.what()));
+  }
+}
+
+bool
+agaveGui::openVole(const vole::Session& session)
+{
+  const std::string reason = vole::unsupportedReason(session);
+  if (!reason.empty()) {
+    LOG_WARNING << "Cannot open Vol-E data: " << reason;
+    QMessageBox::warning(this, tr("Open Vol-E"), QString::fromStdString(reason));
+    return false;
+  }
+
+  // open() returns true even if the user cancels the load dialog, so detect a real load by the volume changing.
+  std::shared_ptr<ImageXYZC> previous = m_appScene.m_volume;
+  if (!open(vole::imageUrl(session))) {
+    return false;
+  }
+  if (!m_appScene.m_volume || m_appScene.m_volume == previous) {
+    return false;
+  }
+
+  std::vector<std::string> notes = applyVoleSettings(session);
+  notes.insert(notes.begin(), session.ignoredSettings.begin(), session.ignoredSettings.end());
+
+  if (!notes.empty()) {
+    QStringList names;
+    for (const std::string& n : notes) {
+      names << QString::fromStdString(n);
+    }
+    LOG_WARNING << "Vol-E settings not applied: " << names.join(", ").toStdString();
+    QMessageBox::information(this,
+                             tr("Open Vol-E"),
+                             tr("The image was loaded. These Vol-E settings have no exact AGAVE equivalent and "
+                                "were ignored or approximated:\n\n%1")
+                               .arg(names.join(", ")));
+  }
+  return true;
+}
+
+std::vector<std::string>
+agaveGui::applyVoleSettings(const vole::Session& session)
+{
+  // ASSUMES THAT IMAGE IS LOADED AND APPSCENE INITIALIZED
+  std::vector<std::string> notes;
+  if (!m_appScene.m_volume) {
+    return notes;
+  }
+  auto& mat = m_appScene.m_material;
+
+  // View and render mode. AGAVE renderer ids: 0 ray march, 1 path trace, 2 Z, 3 Y, 4 X, 5 triple slice.
+  {
+    const int currentId = m_qrendersettings.GetRendererType();
+    int id = currentId;
+    if (session.viewMode && *session.viewMode != vole::ViewMode::ThreeD) {
+      switch (*session.viewMode) {
+        case vole::ViewMode::Z:
+          id = 2;
+          break;
+        case vole::ViewMode::Y:
+          id = 3;
+          break;
+        case vole::ViewMode::X:
+          id = 4;
+          break;
+        default:
+          id = 5;
+          break;
+      }
+    } else if (session.viewMode || session.renderMode) {
+      // 3D view: choose between ray march and path trace
+      id = currentId < 2 ? currentId : 0;
+      if (session.renderMode) {
+        id = (*session.renderMode == vole::RenderMode::PathTrace) ? 1 : 0;
+      }
+    }
+    if (session.renderMode && *session.renderMode == vole::RenderMode::MaxProject) {
+      notes.push_back("max intensity projection (shown with ray march rendering)");
+    }
+    if (id != currentId) {
+      m_qrendersettings.SetRendererType(id);
+    }
+  }
+  const bool is3d = m_qrendersettings.GetRendererType() < 2;
+
+  // Slice positions: normalized 0-1 per axis in Vol-E; voxel indices in AGAVE.
+  if (session.slice) {
+    const glm::ivec3 dims = m_renderSettings.m_SliceView.dimensions;
+    m_renderSettings.m_SliceView.indices =
+      glm::ivec3(vole::sliceIndexFromPosition((*session.slice)[0], dims.x),
+                 vole::sliceIndexFromPosition((*session.slice)[1], dims.y),
+                 vole::sliceIndexFromPosition((*session.slice)[2], dims.z));
+    m_renderSettings.m_SliceView.clampIndices();
+    m_slicedock->setSliceState(m_renderSettings.m_SliceView);
+  }
+
+  // Camera and brightness (exposure).
+  if (is3d && (session.camera || session.brightness)) {
+    ViewerWindow* vw = m_view->borrowRenderer();
+    vw->beginCameraChange();
+    CCamera& cam = vw->m_CCamera;
+    if (session.camera) {
+      const vole::Camera& vc = *session.camera;
+      // Vol-E centers the volume on the origin; AGAVE's bounding box starts at the origin.
+      const glm::vec3 center = m_appScene.m_boundingBox.GetCenter();
+      auto toAgave = [&](const std::array<float, 3>& v) { return glm::vec3(v[0], v[1], v[2]) + center; };
+      if (vc.position) {
+        cam.m_From = toAgave(*vc.position);
+      }
+      if (vc.target) {
+        cam.m_Target = toAgave(*vc.target);
+      }
+      if (vc.up) {
+        cam.m_Up = glm::vec3((*vc.up)[0], (*vc.up)[1], (*vc.up)[2]);
+      }
+      if (vc.orthoScale) {
+        cam.SetProjectionMode(ORTHOGRAPHIC);
+        cam.m_OrthoScale = *vc.orthoScale;
+      } else if (vc.fov) {
+        cam.SetProjectionMode(PERSPECTIVE);
+        cam.m_FovV = *vc.fov;
+        m_qcamera.GetProjection().SetFieldOfView(*vc.fov);
+      }
+    }
+    if (session.brightness) {
+      const float exposure = std::clamp(*session.brightness / 100.0f, 0.0f, 1.0f);
+      cam.m_Film.m_Exposure = exposure;
+      m_qcamera.GetFilm().SetExposure(exposure);
+    }
+    vw->endCameraChange();
+    m_renderSettings.m_DirtyFlags.SetFlag(CameraDirty);
+    m_viewToolbar->initFromCamera(m_view->getCamera());
+  } else if (!is3d && session.camera) {
+    notes.push_back("camera (not used in slice views)");
+  }
+
+  if (session.backgroundColor) {
+    std::copy(session.backgroundColor->begin(), session.backgroundColor->end(), mat.m_backgroundColor);
+  }
+  if (session.boundingBoxColor) {
+    std::copy(session.boundingBoxColor->begin(), session.boundingBoxColor->end(), mat.m_boundingBoxColor);
+  }
+  if (session.showBoundingBox) {
+    mat.m_showBoundingBox = *session.showBoundingBox;
+  }
+  if (session.density) {
+    m_renderSettings.m_RenderSettings.m_DensityScale = *session.density;
+  }
+  if (session.region) {
+    const auto& r = *session.region;
+    m_appScene.m_roi.SetMinP(glm::vec3(r[0][0], r[1][0], r[2][0]));
+    m_appScene.m_roi.SetMaxP(glm::vec3(r[0][1], r[1][1], r[2][1]));
+  }
+
+  bool channelHasUnsupported = false;
+  const size_t numChannels = std::min<size_t>(m_appScene.m_volume->sizeC(), MAX_CPU_CHANNELS);
+  for (size_t i = 0; i < numChannels; ++i) {
+    Channelu16* channel = m_appScene.m_volume->channel(static_cast<uint32_t>(i));
+    const vole::ChannelSettings* cs = vole::findChannel(session, static_cast<int>(i), channel->m_name);
+    if (!cs) {
+      continue;
+    }
+    if (cs->enabled) {
+      mat.m_enabled[i] = *cs->enabled;
+    }
+    if (cs->color) {
+      std::copy(cs->color->begin(), cs->color->end(), &mat.m_diffuse[i * 3]);
+    }
+    if (cs->lut) {
+      GradientData gd = mat.m_gradientData[i];
+      if (vole::lutToGradient(*cs->lut, channel->m_histogram, gd)) {
+        mat.m_gradientData[i] = gd;
+      }
+    }
+    channelHasUnsupported = channelHasUnsupported || cs->hasUnsupported;
+  }
+  if (channelHasUnsupported) {
+    LOG_WARNING << "Some Vol-E channel settings (control points, isosurfaces, colorize) are not supported and were "
+                   "ignored.";
+  }
+
+  m_renderSettings.m_DirtyFlags.SetFlag(RenderParamsDirty);
+  m_renderSettings.m_DirtyFlags.SetFlag(TransferFunctionDirty);
+  m_renderSettings.m_DirtyFlags.SetFlag(RoiDirty);
+
+  // refresh the controls from the scene
+  m_appearanceDockWidget->onNewImage(&m_appScene);
+
+  if (session.time) {
+    const int t = std::clamp<int>(*session.time, m_appScene.m_timeLine.minTime(), m_appScene.m_timeLine.maxTime());
+    if (t != m_appScene.m_timeLine.currentTime()) {
+      m_timelinedock->setTime(t);
+    }
+  }
+  return notes;
 }
 
 void
