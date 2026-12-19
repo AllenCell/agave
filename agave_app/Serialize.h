@@ -128,6 +128,7 @@ struct ViewerState
   std::vector<LoadSettings> datasets;
   std::vector<VolumeEntry> volumeEntries;
   uint32_t selectedVolumeEntry = 0;
+  bool autoResolution = true;
 
   // the app version that wrote this data
   std::array<uint32_t, 3> version{ 0, 0, 0 };
@@ -170,7 +171,8 @@ struct ViewerState
   bool operator==(const ViewerState& other) const
   {
     return datasets == other.datasets && volumeEntries == other.volumeEntries &&
-           selectedVolumeEntry == other.selectedVolumeEntry && version == other.version &&
+           selectedVolumeEntry == other.selectedVolumeEntry && autoResolution == other.autoResolution &&
+           version == other.version &&
            rendererType == other.rendererType &&
            sliceIndices == other.sliceIndices && pathTracer == other.pathTracer &&
            timeline == other.timeline && clipRegion == other.clipRegion && clipPlane == other.clipPlane &&
@@ -185,6 +187,7 @@ struct ViewerState
                                               datasets,
                                               volumeEntries,
                                               selectedVolumeEntry,
+                                              autoResolution,
                                               version,
                                               rendererType,
                                               sliceIndices,

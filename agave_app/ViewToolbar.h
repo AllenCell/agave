@@ -6,6 +6,8 @@
 #include <QToolButton>
 #include <QWidget>
 
+class QComboBox;
+
 class CCamera;
 
 class ViewToolbar : public QWidget
@@ -31,4 +33,6 @@ public:
   QPushButton* axisHelperButton;
   QPushButton* rotateButton;
   QPushButton* translateButton;
+  QComboBox* resolutionMode;
+  QComboBox* resolutionLevel;
 };

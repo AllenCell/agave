@@ -80,6 +80,8 @@ private slots:
   void openBffManifest();
   void appendSource();
   void selectVolumeEntry(int index);
+  void selectResolutionLevel(int index);
+  void selectResolutionMode(int index);
   void openRecentFile();
   void updateRecentFileActions();
   void quit();
@@ -124,6 +126,7 @@ private:
   void createDockWindows();
   void refreshSliceState(bool centerIndices);
   void refreshVolumeEntryControl();
+  void refreshResolutionControl();
 
   void showOpenFailedMessageBox(QString path, QString details = "");
 
@@ -213,6 +216,8 @@ private:
   QDockWidget* m_volumeEntryDock = nullptr;
   QSlider* m_volumeEntrySlider = nullptr;
   QLabel* m_volumeEntryLabel = nullptr;
+  bool m_autoResolution = true;
+  int m_resolutionLevel = 0;
 
   AgaveSettings m_settings;
 
