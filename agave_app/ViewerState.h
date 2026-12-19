@@ -24,6 +24,9 @@ stateFromJson(const nlohmann::json& jsonDoc);
 LoadSpec
 stateToLoadSpec(const Serialize::ViewerState& state);
 
+LoadSpec
+loadSettingsToSpec(const Serialize::LoadSettings& settings);
+
 GradientData
 stateToGradientData(const Serialize::ViewerState& state, int channelIndex);
 

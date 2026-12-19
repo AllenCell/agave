@@ -52,6 +52,7 @@ private:
   bool openVole(const vole::Session& session);
   // Returns notes about Vol-E settings that could only be approximated.
   std::vector<std::string> applyVoleSettings(const vole::Session& session);
+  bool openVolumeEntry(const Serialize::VolumeEntry& entry, const Serialize::ViewerState* state = nullptr);
 
   void onImageLoaded(std::shared_ptr<ImageXYZC> image,
                      const LoadSpec& loadSpec,
@@ -75,6 +76,7 @@ private slots:
   void openJson();
   void openVoleUrl();
   void openVoleJson();
+  void appendSource();
   void openRecentFile();
   void updateRecentFileActions();
   void quit();
@@ -139,6 +141,7 @@ private:
   QAction* m_openUrlAction = nullptr;
   QAction* m_openVoleUrlAction = nullptr;
   QAction* m_openVoleJsonAction = nullptr;
+  QAction* m_appendSourceAction = nullptr;
   QAction* m_openDirectoryAction = nullptr;
   QAction* m_quitAction = nullptr;
   QAction* m_dumpJsonAction = nullptr;
@@ -200,6 +203,8 @@ private:
   // scene gets sent down to the renderer.
   Scene m_appScene;
   int m_currentScene = 0;
+  std::vector<Serialize::VolumeEntry> m_volumeEntries;
+  uint32_t m_selectedVolumeEntry = 0;
 
   AgaveSettings m_settings;
 

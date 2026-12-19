@@ -314,7 +314,12 @@ stateToPythonScript(const Serialize::ViewerState& s)
 LoadSpec
 stateToLoadSpec(const Serialize::ViewerState& state)
 {
-  const Serialize::LoadSettings& s = state.datasets[0];
+  return loadSettingsToSpec(state.datasets[0]);
+}
+
+LoadSpec
+loadSettingsToSpec(const Serialize::LoadSettings& s)
+{
   LoadSpec spec;
   spec.filepath = s.url;
   spec.subpath = s.subpath;
