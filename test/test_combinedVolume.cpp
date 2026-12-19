@@ -9,7 +9,6 @@ TEST_CASE("Combined volume concatenates selected channels in source order")
   LoadSpec first;
   first.filepath = FileReaderTestVolume::PATH;
   first.channels = { 0 };
-  first.maxx = first.maxy = first.maxz = 8;
   LoadSpec second = first;
   second.channels = { 1 };
 
@@ -17,12 +16,12 @@ TEST_CASE("Combined volume concatenates selected channels in source order")
   REQUIRE(result.error.empty());
   REQUIRE(result.image);
   CHECK(result.image->sizeC() == 2);
-  CHECK(result.image->sizeX() == 8);
+  CHECK(result.image->sizeX() == FileReaderTestVolume::SIZE_X);
   CHECK(result.image->channel(0)->m_name == "Sphere");
   CHECK(result.image->channel(1)->m_name == "Torus");
 
-  second.maxx = 7;
+  second.scene = 1;
   const auto mismatch = loadCombinedVolume({ first, second });
   CHECK_FALSE(mismatch.image);
-  CHECK(mismatch.error.find("Voxel dimensions") != std::string::npos);
+  CHECK(mismatch.error.find("Could not load source") != std::string::npos);
 }
