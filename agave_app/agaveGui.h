@@ -127,6 +127,7 @@ private:
   void refreshSliceState(bool centerIndices);
   void refreshVolumeEntryControl();
   void refreshResolutionControl();
+  void refreshDataStatus();
 
   void showOpenFailedMessageBox(QString path, QString details = "");
 

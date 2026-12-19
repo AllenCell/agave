@@ -737,6 +737,7 @@ agaveGui::openBffManifest()
     m_volumeEntries = std::move(supported);
     m_selectedVolumeEntry = 0;
     refreshVolumeEntryControl();
+    refreshDataStatus();
     if (!manifest.warnings.empty()) {
       QString details = tr("Skipped %1 rows.\n").arg(static_cast<int>(manifest.warnings.size()));
       for (size_t i = 0; i < std::min<size_t>(5, manifest.warnings.size()); ++i) {
@@ -1221,6 +1222,19 @@ agaveGui::refreshResolutionControl()
 }
 
 void
+agaveGui::refreshDataStatus()
+{
+  if (m_statisticsDockWidget && m_appScene.m_volume && !m_volumeEntries.empty() &&
+      m_selectedVolumeEntry < m_volumeEntries.size()) {
+    m_statisticsDockWidget->setDataInfo(m_volumeEntries[m_selectedVolumeEntry],
+                                        m_selectedVolumeEntry,
+                                        static_cast<uint32_t>(m_volumeEntries.size()),
+                                        *m_appScene.m_volume,
+                                        m_resolutionLevel);
+  }
+}
+
+void
 agaveGui::selectResolutionMode(int index)
 {
   m_autoResolution = index == 0;
@@ -1282,6 +1296,7 @@ agaveGui::selectResolutionLevel(int index)
   }
   refreshVolumeEntryControl();
   refreshResolutionControl();
+  refreshDataStatus();
 }
 
 void
@@ -1365,6 +1380,7 @@ agaveGui::onImageLoaded(std::shared_ptr<ImageXYZC> image,
   // set up the m_statisticsDockWidget as a CStatus  IStatusObserver
   m_statisticsDockWidget->setStatus(s);
   s->onNewImage(filename, &m_appScene);
+  refreshDataStatus();
 
   m_currentFilePath = loadSpec.filepath;
   agaveGui::prependToRecentFiles(QString::fromStdString(loadSpec.filepath));
@@ -1520,6 +1536,7 @@ agaveGui::open(const std::string& file, const Serialize::ViewerState* vs, bool i
       m_volumeEntries = std::move(entries);
       m_selectedVolumeEntry = static_cast<uint32_t>(std::min<int>(sceneToLoad, m_volumeEntries.size() - 1));
       refreshVolumeEntryControl();
+      refreshDataStatus();
     }
   }
   return true;
@@ -1542,6 +1559,7 @@ agaveGui::selectVolumeEntry(int index)
     m_selectedVolumeEntry = previous;
   }
   refreshVolumeEntryControl();
+  refreshDataStatus();
 }
 
 bool
@@ -1672,6 +1690,7 @@ agaveGui::appendSource()
   const VolumeDimensions dimensions = originalReader->loadDimensions(originalSpec.filepath, originalSpec.scene);
   onImageLoaded(combined.image, originalSpec, dimensions, nullptr, originalReader, true);
   m_volumeEntries = std::move(proposedEntries);
+  refreshDataStatus();
 }
 
 void
