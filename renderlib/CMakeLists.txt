@@ -37,6 +37,8 @@ target_sources(renderlib PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/ClipPlaneTool.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Colormap.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Colormap.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/CombinedVolumeLoader.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/CombinedVolumeLoader.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/command.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/command.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Flags.cpp"
