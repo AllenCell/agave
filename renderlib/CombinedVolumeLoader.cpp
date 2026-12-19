@@ -97,6 +97,12 @@ loadCombinedVolume(const std::vector<LoadSpec>& sources)
       return result;
     }
     images.push_back(std::move(image));
+    result.resolvedSources.push_back(std::move(selected));
+  }
+
+  if (images.size() == 1) {
+    result.image = images.front();
+    return result;
   }
 
   const auto& first = *images.front();
