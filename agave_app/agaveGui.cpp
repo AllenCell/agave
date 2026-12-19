@@ -22,6 +22,7 @@
 #include "renderlib/version.hpp"
 
 #include "AppearanceDockWidget.h"
+#include "BffManifest.h"
 #include "CacheSettingsDockWidget.h"
 #include "CameraDockWidget.h"
 #include "Serialize.h"
@@ -339,6 +340,9 @@ agaveGui::createActions()
   m_appendSourceAction->setStatusTip(tr("Append channels from a local file, local directory, or URL"));
   connect(m_appendSourceAction, &QAction::triggered, this, &agaveGui::appendSource);
 
+  m_openBffManifestAction = new QAction(tr("Open BFF file manifest..."), this);
+  connect(m_openBffManifestAction, &QAction::triggered, this, &agaveGui::openBffManifest);
+
   m_quitAction = new QAction(tr("&Quit"), this);
   m_quitAction->setShortcuts(QKeySequence::Quit);
   m_quitAction->setStatusTip(tr("Quit the application"));
@@ -440,6 +444,7 @@ agaveGui::createMenus()
   m_fileMenu->addAction(m_openJsonAction);
   m_fileMenu->addAction(m_openVoleUrlAction);
   m_fileMenu->addAction(m_openVoleJsonAction);
+  m_fileMenu->addAction(m_openBffManifestAction);
   m_fileMenu->addAction(m_appendSourceAction);
   m_fileMenu->addSeparator();
   m_fileMenu->addSeparator();
@@ -688,6 +693,54 @@ agaveGui::openJson()
       showOpenFailedMessageBox(file, e.what());
       return;
     }
+  }
+}
+
+void
+agaveGui::openBffManifest()
+{
+  const QString file = QFileDialog::getOpenFileName(
+    this, tr("Open BFF file manifest"), readRecentDirectory(), tr("CSV files (*.csv);;All files (*)"));
+  if (file.isEmpty()) {
+    return;
+  }
+  QFile input(file);
+  if (!input.open(QIODevice::ReadOnly)) {
+    showOpenFailedMessageBox(file, input.errorString());
+    return;
+  }
+  try {
+    auto manifest = parseBffManifestCsv(input.readAll().toStdString());
+    std::vector<Serialize::VolumeEntry> supported;
+    for (auto& entry : manifest.entries) {
+      const auto& source = entry.sources.front();
+      std::unique_ptr<IFileReader> reader(FileReader::getReader(source.url));
+      if (reader) {
+        supported.push_back(std::move(entry));
+      } else {
+        manifest.warnings.push_back("Unsupported volume source: " + source.url);
+      }
+    }
+    if (supported.empty()) {
+      showOpenFailedMessageBox(file, tr("No supported volume sources were found."));
+      return;
+    }
+    if (!openVolumeEntry(supported.front())) {
+      showOpenFailedMessageBox(file, tr("Could not load the first supported volume entry."));
+      return;
+    }
+    m_volumeEntries = std::move(supported);
+    m_selectedVolumeEntry = 0;
+    refreshVolumeEntryControl();
+    if (!manifest.warnings.empty()) {
+      QString details = tr("Skipped %1 rows.\n").arg(static_cast<int>(manifest.warnings.size()));
+      for (size_t i = 0; i < std::min<size_t>(5, manifest.warnings.size()); ++i) {
+        details += QString::fromStdString(manifest.warnings[i]) + '\n';
+      }
+      QMessageBox::warning(this, tr("BFF import warnings"), details);
+    }
+  } catch (const std::exception& error) {
+    showOpenFailedMessageBox(file, QString::fromUtf8(error.what()));
   }
 }
 

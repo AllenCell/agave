@@ -77,6 +77,7 @@ private slots:
   void openJson();
   void openVoleUrl();
   void openVoleJson();
+  void openBffManifest();
   void appendSource();
   void selectVolumeEntry(int index);
   void openRecentFile();
@@ -144,6 +145,7 @@ private:
   QAction* m_openUrlAction = nullptr;
   QAction* m_openVoleUrlAction = nullptr;
   QAction* m_openVoleJsonAction = nullptr;
+  QAction* m_openBffManifestAction = nullptr;
   QAction* m_appendSourceAction = nullptr;
   QAction* m_openDirectoryAction = nullptr;
   QAction* m_quitAction = nullptr;
