@@ -23,6 +23,7 @@ class QStatisticsDockWidget;
 class QTimelineDockWidget;
 class SliceDockWidget;
 class CacheSettingsDockWidget;
+class QLabel;
 
 class IFileReader;
 class ViewToolbar;
@@ -77,6 +78,7 @@ private slots:
   void openVoleUrl();
   void openVoleJson();
   void appendSource();
+  void selectVolumeEntry(int index);
   void openRecentFile();
   void updateRecentFileActions();
   void quit();
@@ -120,6 +122,7 @@ private:
   void createToolbars();
   void createDockWindows();
   void refreshSliceState(bool centerIndices);
+  void refreshVolumeEntryControl();
 
   void showOpenFailedMessageBox(QString path, QString details = "");
 
@@ -205,6 +208,9 @@ private:
   int m_currentScene = 0;
   std::vector<Serialize::VolumeEntry> m_volumeEntries;
   uint32_t m_selectedVolumeEntry = 0;
+  QDockWidget* m_volumeEntryDock = nullptr;
+  QSlider* m_volumeEntrySlider = nullptr;
+  QLabel* m_volumeEntryLabel = nullptr;
 
   AgaveSettings m_settings;
 
