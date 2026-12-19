@@ -1706,6 +1706,9 @@ agaveGui::appToViewerState()
   v.version = { AICS_VERSION_MAJOR, AICS_VERSION_MINOR, AICS_VERSION_PATCH };
 
   v.datasets.push_back(fromLoadSpec(m_loadSpec));
+  Serialize::VolumeEntry entry;
+  entry.sources = v.datasets;
+  v.volumeEntries.push_back(std::move(entry));
 
   if (m_appScene.m_volume) {
     v.scale[0] = m_appScene.m_volume->physicalSizeX();

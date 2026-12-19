@@ -83,6 +83,14 @@ stateFromJson(const nlohmann::json& jsonDoc)
   } else {
     stateV2 = jsonDoc.get<Serialize::ViewerState>();
   }
+  if (stateV2.volumeEntries.empty() && !stateV2.datasets.empty()) {
+    Serialize::VolumeEntry entry;
+    entry.sources = stateV2.datasets;
+    stateV2.volumeEntries.push_back(std::move(entry));
+  }
+  if (stateV2.selectedVolumeEntry >= stateV2.volumeEntries.size()) {
+    stateV2.selectedVolumeEntry = 0;
+  }
   return stateV2;
 }
 
