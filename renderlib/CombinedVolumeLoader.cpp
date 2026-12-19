@@ -1,5 +1,6 @@
 #include "CombinedVolumeLoader.h"
 
+#include "AppScene.h"
 #include "ImageXYZC.h"
 #include "io/FileReader.h"
 
@@ -91,6 +92,10 @@ loadCombinedVolume(const std::vector<LoadSpec>& sources)
       return result;
     }
     channelCount += image->sizeC();
+    if (channelCount > MAX_CPU_CHANNELS) {
+      result.error = "Combined volume exceeds the renderer's 32-channel limit";
+      return result;
+    }
     images.push_back(std::move(image));
   }
 
