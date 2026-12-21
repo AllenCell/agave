@@ -15,9 +15,8 @@ addMetadata(QTreeWidgetItem* parent, const nlohmann::json& metadata)
     if (it.value().is_object()) {
       addMetadata(item, it.value());
     } else {
-      item->setText(1, QString::fromStdString(it.value().is_string()
-                                                   ? it.value().get<std::string>()
-                                                   : it.value().dump()));
+      item->setText(1,
+                    QString::fromStdString(it.value().is_string() ? it.value().get<std::string>() : it.value().dump()));
     }
   }
 }
@@ -27,8 +26,8 @@ QStatisticsDockWidget::QStatisticsDockWidget(QWidget* pParent)
   : QDockWidget(pParent)
   , m_MainWidget(this)
   , m_MainLayout()
-  , m_StatisticsWidget(&m_MainWidget)
   , m_Tabs(&m_MainWidget)
+  , m_StatisticsWidget(&m_Tabs)
   , m_DataTree(&m_Tabs)
 {
   setWindowTitle("Status");
@@ -61,19 +60,23 @@ QStatisticsDockWidget::setDataInfo(const Serialize::VolumeEntry& entry,
   };
   add(nullptr, tr("Volume entry"), tr("%1 of %2").arg(entryIndex + 1).arg(entryCount));
   add(nullptr, tr("Name"), QString::fromStdString(entry.name));
-  add(nullptr, tr("Dimensions"), tr("%1 × %2 × %3 × %4")
-    .arg(image.sizeX()).arg(image.sizeY()).arg(image.sizeZ()).arg(image.sizeC()));
-  add(nullptr, tr("Voxel spacing"), tr("%1 × %2 × %3 %4")
-    .arg(image.physicalSizeX()).arg(image.physicalSizeY()).arg(image.physicalSizeZ())
-    .arg(QString::fromStdString(image.spatialUnits())));
+  add(nullptr,
+      tr("Dimensions"),
+      tr("%1 × %2 × %3 × %4").arg(image.sizeX()).arg(image.sizeY()).arg(image.sizeZ()).arg(image.sizeC()));
+  add(nullptr,
+      tr("Voxel spacing"),
+      tr("%1 × %2 × %3 %4")
+        .arg(image.physicalSizeX())
+        .arg(image.physicalSizeY())
+        .arg(image.physicalSizeZ())
+        .arg(QString::fromStdString(image.spatialUnits())));
   add(nullptr, tr("Resolution level"), QString::number(resolutionLevel));
   auto* sources = add(nullptr, tr("Sources"), QString::number(entry.sources.size()));
   for (const auto& source : entry.sources) {
     auto* item = add(sources, QString::fromStdString(source.url), QString());
     add(item, tr("Source scene"), QString::number(source.scene));
     add(item, tr("Subpath"), QString::fromStdString(source.subpath));
-    add(item, tr("Selected channels"), source.channels.empty()
-                                              ? tr("All") : QString::number(source.channels.size()));
+    add(item, tr("Selected channels"), source.channels.empty() ? tr("All") : QString::number(source.channels.size()));
   }
   auto* metadata = add(nullptr, tr("Metadata"), QString());
   addMetadata(metadata, entry.metadata);

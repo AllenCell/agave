@@ -29,8 +29,8 @@ public:
 private:
   QWidget m_MainWidget;
   QGridLayout m_MainLayout;
-  QStatisticsWidget m_StatisticsWidget;
   QTabWidget m_Tabs;
+  QStatisticsWidget m_StatisticsWidget;
   QTreeWidget m_DataTree;
   QGraphicsScene m_scene;
 };
