@@ -145,4 +145,12 @@ percentDecode(const std::string& s, bool plusIsSpace = false);
 GammaSettings
 gammaFromLevels(const std::optional<std::array<float, 3>>& levels);
 
+// Vol-E's density slider is 0-100 and defaults to 50 when omitted.
+float
+densityPercent(const Session& session);
+
+// Convert Vol-E's 0-100 brightness slider (default 70) to AGAVE's camera exposure.
+float
+cameraExposureFromBrightness(const Session& session);
+
 } // namespace vole

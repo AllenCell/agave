@@ -107,6 +107,19 @@ TEST_CASE("Vol-E levels conversion", "[voleState]")
   REQUIRE(explicitLevels.scale == 1.0f);
 }
 
+TEST_CASE("Vol-E density defaults and explicit values", "[voleState]")
+{
+  REQUIRE(vole::densityPercent(vole::parseUrl("agave://?url=https://a.com/x.zarr")) == 50.0f);
+  REQUIRE(vole::densityPercent(vole::parseUrl("agave://?url=https://a.com/x.zarr&dens=73")) == 73.0f);
+  REQUIRE(vole::densityPercent(vole::parseUrl("agave://?url=https://a.com/x.zarr&dens=0")) == 0.0f);
+  REQUIRE(vole::cameraExposureFromBrightness(vole::parseUrl("agave://?url=https://a.com/x.zarr")) ==
+          Catch::Approx(0.4f));
+  REQUIRE(vole::cameraExposureFromBrightness(vole::parseUrl("agave://?url=https://a.com/x.zarr&bright=30")) ==
+          Catch::Approx(-0.4f));
+  REQUIRE(vole::cameraExposureFromBrightness(vole::parseUrl("agave://?url=https://a.com/x.zarr&bright=0")) == -1.0f);
+  REQUIRE(vole::cameraExposureFromBrightness(vole::parseUrl("agave://?url=https://a.com/x.zarr&bright=100")) == 1.0f);
+}
+
 TEST_CASE("Vol-E JSON parsing", "[voleState]")
 {
   auto doc = nlohmann::json::parse(R"({

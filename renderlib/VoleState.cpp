@@ -825,6 +825,18 @@ gammaFromLevels(const std::optional<std::array<float, 3>>& levels)
   return { min, max, scale };
 }
 
+float
+densityPercent(const Session& session)
+{
+  return session.density.value_or(50.0f);
+}
+
+float
+cameraExposureFromBrightness(const Session& session)
+{
+  return 2.0f * std::clamp(session.brightness.value_or(70.0f), 0.0f, 100.0f) / 100.0f - 1.0f;
+}
+
 bool
 lutToGradient(const std::array<LutBound, 2>& lut, const Histogram& histogram, GradientData& gd)
 {

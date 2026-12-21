@@ -11,7 +11,7 @@ QCameraWidget::QCameraWidget(QWidget* pParent, QCamera* cam, RenderSettings* rs)
   setLayout(&m_MainLayout);
 
   // Exposure, controls how bright or dim overall scene is
-  m_ExposureSlider.setRange(0.0f, 1.0f);
+  m_ExposureSlider.setRange(-1.0f, 1.0f);
   m_ExposureSlider.setValue(cam->GetFilm().GetExposure());
   m_ExposureSlider.setDecimals(2);
   m_ExposureSlider.setSingleStep(0.01);

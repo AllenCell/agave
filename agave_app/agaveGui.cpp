@@ -1049,11 +1049,9 @@ agaveGui::applyVoleSettings(const vole::Session& session)
       cam.m_FovV = voleDefaultFov;
       m_qcamera.GetProjection().SetFieldOfView(voleDefaultFov);
     }
-    if (session.brightness) {
-      const float exposure = std::clamp(*session.brightness / 100.0f, 0.0f, 1.0f);
-      cam.m_Film.m_Exposure = exposure;
-      m_qcamera.GetFilm().SetExposure(exposure);
-    }
+    const float exposure = vole::cameraExposureFromBrightness(session);
+    cam.m_Film.m_Exposure = 1.0f - exposure;
+    m_qcamera.GetFilm().SetExposure(exposure);
     vw->endCameraChange();
     m_renderSettings.m_DirtyFlags.SetFlag(CameraDirty);
     m_viewToolbar->initFromCamera(m_view->getCamera());
@@ -1068,9 +1066,9 @@ agaveGui::applyVoleSettings(const vole::Session& session)
     std::copy(session.boundingBoxColor->begin(), session.boundingBoxColor->end(), mat.m_boundingBoxColor);
   }
   mat.m_showBoundingBox = session.showBoundingBox.value_or(false);
-  if (session.density) {
-    m_renderSettings.m_RenderSettings.m_DensityScale = *session.density;
-  }
+  // Vol-E defaults to 50; AGAVE's pathtrace-oriented settings default to 8.5.
+  // The raymarch shaders divide this percentage by 100 before sampling.
+  m_renderSettings.m_RenderSettings.m_DensityScale = vole::densityPercent(session);
   const auto gamma = vole::gammaFromLevels(session.levels);
   m_renderSettings.m_RayMarchSettings.m_GammaMin = gamma.min;
   m_renderSettings.m_RayMarchSettings.m_GammaMax = gamma.max;
