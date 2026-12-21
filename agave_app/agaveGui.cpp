@@ -974,7 +974,7 @@ agaveGui::applyVoleSettings(const vole::Session& session)
   // View and render mode. AGAVE renderer ids: 0 ray march, 1 path trace, 2 Z, 3 Y, 4 X, 5 triple slice.
   {
     const int currentId = m_qrendersettings.GetRendererType();
-    int id = currentId;
+    int id = 0; // Vol-E defaults to ray marching for a 3D view.
     if (session.viewMode && *session.viewMode != vole::ViewMode::ThreeD) {
       switch (*session.viewMode) {
         case vole::ViewMode::Z:
@@ -992,10 +992,7 @@ agaveGui::applyVoleSettings(const vole::Session& session)
       }
     } else if (session.viewMode || session.renderMode) {
       // 3D view: choose between ray march and path trace
-      id = currentId < 2 ? currentId : 0;
-      if (session.renderMode) {
-        id = (*session.renderMode == vole::RenderMode::PathTrace) ? 1 : 0;
-      }
+      id = (session.renderMode && *session.renderMode == vole::RenderMode::PathTrace) ? 1 : 0;
     }
     if (session.renderMode && *session.renderMode == vole::RenderMode::MaxProject) {
       notes.push_back("max intensity projection (shown with ray march rendering)");
@@ -1017,7 +1014,8 @@ agaveGui::applyVoleSettings(const vole::Session& session)
   }
 
   // Camera and brightness (exposure).
-  if (is3d && (session.camera || session.brightness)) {
+  if (is3d) {
+    constexpr float voleDefaultFov = 20.0f;
     ViewerWindow* vw = m_view->borrowRenderer();
     vw->beginCameraChange();
     CCamera& cam = vw->m_CCamera;
@@ -1038,11 +1036,16 @@ agaveGui::applyVoleSettings(const vole::Session& session)
       if (vc.orthoScale) {
         cam.SetProjectionMode(ORTHOGRAPHIC);
         cam.m_OrthoScale = *vc.orthoScale;
-      } else if (vc.fov) {
+      } else {
         cam.SetProjectionMode(PERSPECTIVE);
-        cam.m_FovV = *vc.fov;
-        m_qcamera.GetProjection().SetFieldOfView(*vc.fov);
+        const float fov = vc.fov.value_or(voleDefaultFov);
+        cam.m_FovV = fov;
+        m_qcamera.GetProjection().SetFieldOfView(fov);
       }
+    } else {
+      cam.SetProjectionMode(PERSPECTIVE);
+      cam.m_FovV = voleDefaultFov;
+      m_qcamera.GetProjection().SetFieldOfView(voleDefaultFov);
     }
     if (session.brightness) {
       const float exposure = std::clamp(*session.brightness / 100.0f, 0.0f, 1.0f);
@@ -1062,9 +1065,7 @@ agaveGui::applyVoleSettings(const vole::Session& session)
   if (session.boundingBoxColor) {
     std::copy(session.boundingBoxColor->begin(), session.boundingBoxColor->end(), mat.m_boundingBoxColor);
   }
-  if (session.showBoundingBox) {
-    mat.m_showBoundingBox = *session.showBoundingBox;
-  }
+  mat.m_showBoundingBox = session.showBoundingBox.value_or(false);
   if (session.density) {
     m_renderSettings.m_RenderSettings.m_DensityScale = *session.density;
   }
