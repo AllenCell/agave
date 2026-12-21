@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
 
 #include "renderlib/VoleState.h"
 
@@ -8,10 +9,10 @@ TEST_CASE("Vol-E URL parsing", "[voleState]")
 {
   SECTION("single image with settings")
   {
-    auto s =
-      vole::parseUrl("https://vole.allencell.org/viewer?url=https://example.com/a%20b.ome.zarr&t=3&bgcol=ff0000"
-                     "&bb=1&bbcol=00ff00&dens=40&reg=0:0.5,0:1,0.25:0.75&c0=ven:1,col:0000ff,lut:p50:p99"
-                     "&c1=ven:0,ram:100:2000&view=Z&cam=pos:1:2:3,fov:40&mode=pathtrace&bright=80&slice=0.25,0.5,1");
+    auto s = vole::parseUrl(
+      "https://vole.allencell.org/viewer?url=https://example.com/a%20b.ome.zarr&t=3&bgcol=ff0000"
+      "&bb=1&bbcol=00ff00&dens=40&reg=0:0.5,0:1,0.25:0.75&c0=ven:1,col:0000ff,lut:p50:p99"
+      "&c1=ven:0,ram:100:2000&view=Z&cam=pos:1:2:3,fov:40&mode=pathtrace&bright=80&slice=0.25,0.5,1&lvl=0,128,255");
     REQUIRE(vole::unsupportedReason(s).empty());
     REQUIRE(vole::imageUrl(s) == "https://example.com/a%20b.ome.zarr");
     REQUIRE(*s.time == 3);
@@ -37,6 +38,7 @@ TEST_CASE("Vol-E URL parsing", "[voleState]")
     REQUIRE(*s.camera->fov == 40.0f);
     REQUIRE(*s.viewMode == vole::ViewMode::Z);
     REQUIRE(s.camera->position.value()[2] == 3.0f);
+    REQUIRE(s.levels.value()[1] == 128.0f);
     REQUIRE(s.ignoredSettings.empty());
   }
 
@@ -90,6 +92,19 @@ TEST_CASE("Vol-E URL parsing", "[voleState]")
     REQUIRE(s.channelsByIndex.at(2).lut.value()[1].value == 200.0f);
     REQUIRE(s.channelsByIndex.at(2).color.value()[1] == 1.0f);
   }
+}
+
+TEST_CASE("Vol-E levels conversion", "[voleState]")
+{
+  const auto defaults = vole::gammaFromLevels(std::nullopt);
+  REQUIRE(defaults.min == 35.0f / 255.0f);
+  REQUIRE(defaults.max == 1.0f);
+  REQUIRE(defaults.scale == Catch::Approx(4.0f * (105.0f / 220.0f) * (105.0f / 220.0f)));
+
+  const auto explicitLevels = vole::gammaFromLevels(std::array<float, 3>{ 0.0f, 128.0f, 255.0f });
+  REQUIRE(explicitLevels.min == 0.0f);
+  REQUIRE(explicitLevels.max == 1.0f);
+  REQUIRE(explicitLevels.scale == 1.0f);
 }
 
 TEST_CASE("Vol-E JSON parsing", "[voleState]")

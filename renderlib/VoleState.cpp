@@ -221,11 +221,9 @@ parseKeyValueList(const std::string& data)
 
 // Viewer-level settings that Vol-E has and AGAVE does not apply (yet).
 const std::vector<std::pair<std::string, std::string>> kIgnoredViewerKeys = {
-  { "mask", "mask opacity" },        { "image", "image type" },
-  { "axes", "axes helper" },         { "rot", "autorotate" },
-  { "fps", "target frame rate" },    { "lvl", "levels" },
-  { "interp", "interpolation" },     { "scm", "single channel mode" },
-  { "sci", "single channel index" }, { "msgorigin", "browser message origin" },
+  { "mask", "mask opacity" },       { "image", "image type" },         { "axes", "axes helper" },
+  { "rot", "autorotate" },          { "fps", "target frame rate" },    { "interp", "interpolation" },
+  { "scm", "single channel mode" }, { "sci", "single channel index" }, { "msgorigin", "browser message origin" },
 };
 
 std::optional<float>
@@ -581,6 +579,9 @@ parseUrl(const std::string& voleUrl)
   if (auto v = decoded("dens")) {
     s.density = parseFloat(*v);
   }
+  if (auto v = decoded("lvl")) {
+    s.levels = parseVec3(*v, ',');
+  }
   if (auto v = decoded("reg")) {
     s.region = parseRegionString(*v);
   }
@@ -702,6 +703,9 @@ parseJson(const nlohmann::json& doc)
   if (doc.contains("dens")) {
     s.density = jsonFloat(doc["dens"]);
   }
+  if (doc.contains("lvl")) {
+    s.levels = jsonVec3(doc["lvl"]);
+  }
   if (doc.contains("reg") && doc["reg"].is_array() && doc["reg"].size() == 3) {
     std::array<std::array<float, 2>, 3> r;
     bool ok = true;
@@ -800,6 +804,25 @@ findChannel(const Session& session, int index, const std::string& name)
     return &it->second;
   }
   return nullptr;
+}
+
+GammaSettings
+gammaFromLevels(const std::optional<std::array<float, 3>>& levels)
+{
+  const auto values = levels.value_or(std::array<float, 3>{ 35.0f, 140.0f, 255.0f });
+  float min = values[0];
+  float mid = values[1];
+  float max = values[2];
+  if (mid < min || mid > max) {
+    mid = 0.5f * (min + max);
+  }
+  min /= 255.0f;
+  mid /= 255.0f;
+  max /= 255.0f;
+  const float range = max - min;
+  const float position = range > 0.0f ? (mid - min) / range : 0.5f;
+  const float scale = (mid - 0.5f) * (mid - 0.5f) < 0.0005f ? 1.0f : 4.0f * position * position;
+  return { min, max, scale };
 }
 
 bool

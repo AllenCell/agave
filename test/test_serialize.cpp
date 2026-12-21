@@ -184,12 +184,9 @@ TEST_CASE("Json Serialization", "[serialize]")
   SECTION("ViewerState preserves every renderer mode and slice index")
   {
     const std::array<Serialize::RendererType_PID, 6> rendererTypes = {
-      Serialize::RendererType_PID::PATHTRACE,
-      Serialize::RendererType_PID::RAYMARCH,
-      Serialize::RendererType_PID::SLICE_Z,
-      Serialize::RendererType_PID::SLICE_Y,
-      Serialize::RendererType_PID::SLICE_X,
-      Serialize::RendererType_PID::TRIPLE,
+      Serialize::RendererType_PID::PATHTRACE, Serialize::RendererType_PID::RAYMARCH,
+      Serialize::RendererType_PID::SLICE_Z,   Serialize::RendererType_PID::SLICE_Y,
+      Serialize::RendererType_PID::SLICE_X,   Serialize::RendererType_PID::TRIPLE,
     };
 
     for (const auto rendererType : rendererTypes) {
@@ -221,6 +218,15 @@ TEST_CASE("Json Serialization", "[serialize]")
 
     REQUIRE(settings.rendererType == Serialize::RendererType_PID::RAYMARCH);
     REQUIRE(settings.sliceIndices == std::array<uint32_t, 3>{ 0, 0, 0 });
+    REQUIRE(settings.gamma == std::array<float, 3>{ 0.0f, 1.0f, 1.3657f });
+  }
+
+  SECTION("ViewerState preserves Vol-E gamma settings")
+  {
+    Serialize::ViewerState settings;
+    settings.gamma = { 35.0f / 255.0f, 1.0f, 0.91f };
+    const nlohmann::json json = settings;
+    REQUIRE(json.get<Serialize::ViewerState>() == settings);
   }
 
   SECTION("Volume entries round trip with multiple sources and source scenes")
