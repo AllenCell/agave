@@ -908,7 +908,9 @@ agaveGui::openVole(const vole::Session& session)
         source.scene = static_cast<uint32_t>(session.selectedScene.value_or(0));
       }
       source.time = static_cast<uint32_t>(std::max(0, session.time.value_or(0)));
-      if (session.useExactScaleLevel.value_or(false) && session.scaleLevelIndex) {
+      // A Vol-E URL may record the current scale even while automatic resolution is enabled.
+      // Use it for the initial load; keep AGAVE's automatic mode selected unless esl is true.
+      if (session.scaleLevelIndex || session.useExactScaleLevel.value_or(false)) {
         std::unique_ptr<IFileReader> reader(FileReader::getReader(url));
         if (!reader) {
           QMessageBox::warning(
@@ -916,7 +918,7 @@ agaveGui::openVole(const vole::Session& session)
           return false;
         }
         const auto levels = reader->loadMultiscaleDims(url, source.scene);
-        const int level = *session.scaleLevelIndex;
+        const int level = session.scaleLevelIndex.value_or(0);
         if (level < 0 || static_cast<size_t>(level) >= levels.size()) {
           QMessageBox::warning(this,
                                tr("Open Vol-E"),
@@ -935,9 +937,9 @@ agaveGui::openVole(const vole::Session& session)
   }
   m_volumeEntries = std::move(entries);
   m_selectedVolumeEntry = static_cast<uint32_t>(selected);
-  if (session.useExactScaleLevel.value_or(false) && session.scaleLevelIndex) {
-    m_autoResolution = false;
-    m_resolutionLevel = *session.scaleLevelIndex;
+  m_autoResolution = !session.useExactScaleLevel.value_or(false);
+  if (session.scaleLevelIndex || !m_autoResolution) {
+    m_resolutionLevel = session.scaleLevelIndex.value_or(0);
   }
   refreshVolumeEntryControl();
   refreshResolutionControl();

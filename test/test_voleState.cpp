@@ -65,6 +65,13 @@ TEST_CASE("Vol-E URL parsing", "[voleState]")
     REQUIRE(vole::unsupportedReason(s).empty());
   }
 
+  SECTION("current scale is preserved without exact-scale mode")
+  {
+    auto s = vole::parseUrl("agave://?url=https://a.com/x.zarr&scl=2");
+    REQUIRE(s.scaleLevelIndex == 2);
+    REQUIRE_FALSE(s.useExactScaleLevel.has_value());
+  }
+
   SECTION("manifest and missing url are rejected")
   {
     auto manifest = vole::parseUrl("agave://viewer?manifest=https%3A%2F%2Fa.com%2Fm.json&scene=1");
