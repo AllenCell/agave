@@ -41,6 +41,7 @@ public:
   agaveGui(QWidget* parent = Q_NULLPTR);
 
   bool open(const std::string& file, const Serialize::ViewerState* vs = nullptr, bool isImageSequence = false);
+  bool openVoleLink(const std::string& link);
 
 protected:
   void changeEvent(QEvent* event) override;

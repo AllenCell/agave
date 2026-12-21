@@ -39,6 +39,8 @@
 #include <QAction>
 #include <QComboBox>
 #include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFile>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -49,8 +51,13 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QSettings>
 #include <QToolBar>
+#include <QTimer>
+#include <QUrl>
 
 #include <algorithm>
 #include <filesystem>
@@ -182,10 +189,14 @@ agaveGui::agaveGui(QWidget* parent)
   vlayout->setContentsMargins(0, 0, 0, 0);
   vlayout->setSpacing(2);
   m_viewToolbar = new ViewToolbar(m_viewWithToolbar);
-  connect(m_viewToolbar->resolutionMode, QOverload<int>::of(&QComboBox::currentIndexChanged),
-          this, &agaveGui::selectResolutionMode);
-  connect(m_viewToolbar->resolutionLevel, QOverload<int>::of(&QComboBox::currentIndexChanged),
-          this, &agaveGui::selectResolutionLevel);
+  connect(m_viewToolbar->resolutionMode,
+          QOverload<int>::of(&QComboBox::currentIndexChanged),
+          this,
+          &agaveGui::selectResolutionMode);
+  connect(m_viewToolbar->resolutionLevel,
+          QOverload<int>::of(&QComboBox::currentIndexChanged),
+          this,
+          &agaveGui::selectResolutionLevel);
   connect(m_viewToolbar->topViewButton, &QPushButton::clicked, this, &agaveGui::view_top);
   connect(m_viewToolbar->bottomViewButton, &QPushButton::clicked, this, &agaveGui::view_bottom);
   connect(m_viewToolbar->leftViewButton, &QPushButton::clicked, this, &agaveGui::view_left);
@@ -296,11 +307,10 @@ void
 agaveGui::refreshSliceState(bool centerIndices)
 {
   if (m_appScene.m_volume) {
-    m_renderSettings.m_SliceView.setDimensions(
-      glm::ivec3(static_cast<int>(m_appScene.m_volume->sizeX()),
-                 static_cast<int>(m_appScene.m_volume->sizeY()),
-                 static_cast<int>(m_appScene.m_volume->sizeZ())),
-      centerIndices);
+    m_renderSettings.m_SliceView.setDimensions(glm::ivec3(static_cast<int>(m_appScene.m_volume->sizeX()),
+                                                          static_cast<int>(m_appScene.m_volume->sizeY()),
+                                                          static_cast<int>(m_appScene.m_volume->sizeZ())),
+                                               centerIndices);
   } else {
     m_renderSettings.m_SliceView.setDimensions(glm::ivec3(1), centerIndices);
   }
@@ -764,12 +774,60 @@ agaveGui::openVoleUrl()
     return;
   }
 
+  openVoleLink(dlg.textValue().trimmed().toStdString());
+}
+
+bool
+agaveGui::openVoleLink(const std::string& link)
+{
   try {
-    vole::Session session = vole::parseUrl(dlg.textValue().trimmed().toStdString());
-    openVole(session);
+    vole::Session session = vole::parseUrl(link);
+    if (session.manifestUrl) {
+      const QUrl manifestUrl(QString::fromStdString(*session.manifestUrl));
+      QByteArray data;
+      if (manifestUrl.isLocalFile()) {
+        QFile input(manifestUrl.toLocalFile());
+        if (!input.open(QIODevice::ReadOnly)) {
+          throw std::runtime_error("Could not open Vol-E manifest: " + input.errorString().toStdString());
+        }
+        data = input.readAll();
+      } else if (manifestUrl.scheme() == "http" || manifestUrl.scheme() == "https") {
+        QNetworkAccessManager manager;
+        QNetworkReply* reply = manager.get(QNetworkRequest(manifestUrl));
+        QEventLoop loop;
+        QTimer timeout;
+        timeout.setSingleShot(true);
+        connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+        timeout.start(30000);
+        if (!reply->isFinished()) {
+          loop.exec();
+        }
+        if (!timeout.isActive()) {
+          reply->abort();
+          throw std::runtime_error("Timed out fetching Vol-E manifest.");
+        }
+        if (reply->error() != QNetworkReply::NoError) {
+          throw std::runtime_error("Could not fetch Vol-E manifest: " + reply->errorString().toStdString());
+        }
+        data = reply->readAll();
+      } else {
+        throw std::runtime_error("Vol-E manifest must use an HTTP(S) or file URL.");
+      }
+      if (data.size() > 16 * 1024 * 1024) {
+        throw std::runtime_error("Vol-E manifest exceeds the 16 MiB size limit.");
+      }
+      const auto manifest = nlohmann::json::parse(data.toStdString());
+      const auto manifestSession = vole::parseJson(manifest);
+      session.scenes = manifestSession.scenes;
+      session.metadata = manifestSession.metadata;
+      session.unresolvedSource = false;
+    }
+    return openVole(session);
   } catch (std::exception& e) {
     LOG_ERROR << "Failed to read Vol-E link: " << e.what();
     QMessageBox::warning(this, tr("Open Vol-E Link"), tr("Could not read the Vol-E link:\n%1").arg(e.what()));
+    return false;
   }
 }
 
@@ -782,8 +840,8 @@ agaveGui::openVoleJson()
 #ifdef __linux__
   options |= QFileDialog::DontUseNativeDialog;
 #endif
-  QString file =
-    QFileDialog::getOpenFileName(this, tr("Open Vol-E JSON"), dir, tr("JSON files (*.json);;All files (*)"), nullptr, options);
+  QString file = QFileDialog::getOpenFileName(
+    this, tr("Open Vol-E JSON"), dir, tr("JSON files (*.json);;All files (*)"), nullptr, options);
   if (file.isEmpty()) {
     return;
   }
@@ -815,14 +873,75 @@ agaveGui::openVole(const vole::Session& session)
     return false;
   }
 
-  // open() returns true even if the user cancels the load dialog, so detect a real load by the volume changing.
-  std::shared_ptr<ImageXYZC> previous = m_appScene.m_volume;
-  if (!open(vole::imageUrl(session))) {
+  std::vector<std::vector<std::string>> sceneUrls = session.scenes;
+  bool sourceScenes = false;
+  if (sceneUrls.size() == 1 && sceneUrls.front().size() == 1) {
+    const auto& url = sceneUrls.front().front();
+    std::unique_ptr<IFileReader> reader(FileReader::getReader(url));
+    if (reader) {
+      const int count = reader->loadNumScenes(url);
+      if (count > 1) {
+        sceneUrls.assign(static_cast<size_t>(count), { url });
+        sourceScenes = true;
+      }
+    }
+  }
+  if (session.selectedScene && sceneUrls.size() > 1 &&
+      static_cast<size_t>(*session.selectedScene) >= sceneUrls.size()) {
+    QMessageBox::warning(this, tr("Open Vol-E"), tr("The selected scene is unavailable."));
     return false;
   }
-  if (!m_appScene.m_volume || m_appScene.m_volume == previous) {
+  std::vector<Serialize::VolumeEntry> entries;
+  entries.reserve(sceneUrls.size());
+  for (size_t sceneIndex = 0; sceneIndex < sceneUrls.size(); ++sceneIndex) {
+    Serialize::VolumeEntry entry;
+    entry.name = "Scene " + std::to_string(sceneIndex);
+    if (sceneIndex < session.metadata.size()) {
+      entry.metadata = session.metadata[sceneIndex];
+    }
+    for (const auto& url : sceneUrls[sceneIndex]) {
+      Serialize::LoadSettings source;
+      source.url = url;
+      if (sourceScenes) {
+        source.scene = static_cast<uint32_t>(sceneIndex);
+      } else if (sceneUrls.size() == 1) {
+        source.scene = static_cast<uint32_t>(session.selectedScene.value_or(0));
+      }
+      source.time = static_cast<uint32_t>(std::max(0, session.time.value_or(0)));
+      if (session.useExactScaleLevel.value_or(false) && session.scaleLevelIndex) {
+        std::unique_ptr<IFileReader> reader(FileReader::getReader(url));
+        if (!reader) {
+          QMessageBox::warning(
+            this, tr("Open Vol-E"), tr("Unsupported volume source: %1").arg(QString::fromStdString(url)));
+          return false;
+        }
+        const auto levels = reader->loadMultiscaleDims(url, source.scene);
+        const int level = *session.scaleLevelIndex;
+        if (level < 0 || static_cast<size_t>(level) >= levels.size()) {
+          QMessageBox::warning(this,
+                               tr("Open Vol-E"),
+                               tr("Requested resolution level is unavailable for %1").arg(QString::fromStdString(url)));
+          return false;
+        }
+        source.subpath = levels[static_cast<size_t>(level)].path;
+      }
+      entry.sources.push_back(std::move(source));
+    }
+    entries.push_back(std::move(entry));
+  }
+  const size_t selected = sceneUrls.size() == 1 ? 0 : static_cast<size_t>(session.selectedScene.value_or(0));
+  if (!openVolumeEntry(entries[selected])) {
     return false;
   }
+  m_volumeEntries = std::move(entries);
+  m_selectedVolumeEntry = static_cast<uint32_t>(selected);
+  if (session.useExactScaleLevel.value_or(false) && session.scaleLevelIndex) {
+    m_autoResolution = false;
+    m_resolutionLevel = *session.scaleLevelIndex;
+  }
+  refreshVolumeEntryControl();
+  refreshResolutionControl();
+  refreshDataStatus();
 
   std::vector<std::string> notes = applyVoleSettings(session);
   notes.insert(notes.begin(), session.ignoredSettings.begin(), session.ignoredSettings.end());
@@ -890,10 +1009,9 @@ agaveGui::applyVoleSettings(const vole::Session& session)
   // Slice positions: normalized 0-1 per axis in Vol-E; voxel indices in AGAVE.
   if (session.slice) {
     const glm::ivec3 dims = m_renderSettings.m_SliceView.dimensions;
-    m_renderSettings.m_SliceView.indices =
-      glm::ivec3(vole::sliceIndexFromPosition((*session.slice)[0], dims.x),
-                 vole::sliceIndexFromPosition((*session.slice)[1], dims.y),
-                 vole::sliceIndexFromPosition((*session.slice)[2], dims.z));
+    m_renderSettings.m_SliceView.indices = glm::ivec3(vole::sliceIndexFromPosition((*session.slice)[0], dims.x),
+                                                      vole::sliceIndexFromPosition((*session.slice)[1], dims.y),
+                                                      vole::sliceIndexFromPosition((*session.slice)[2], dims.z));
     m_renderSettings.m_SliceView.clampIndices();
     m_slicedock->setSliceState(m_renderSettings.m_SliceView);
   }
@@ -1181,19 +1299,18 @@ agaveGui::refreshVolumeEntryControl()
   m_volumeEntrySlider->setRange(0, static_cast<int>(m_volumeEntries.size()) - 1);
   m_volumeEntrySlider->setValue(static_cast<int>(m_selectedVolumeEntry));
   const auto& entry = m_volumeEntries[m_selectedVolumeEntry];
-  m_volumeEntryLabel->setText(tr("Entry %1 of %2: %3")
-                                .arg(m_selectedVolumeEntry + 1)
-                                .arg(static_cast<int>(m_volumeEntries.size()))
-                                .arg(entry.name.empty() ? QString::fromStdString(m_loadSpec.getFilename())
-                                                        : QString::fromStdString(entry.name)));
+  m_volumeEntryLabel->setText(
+    tr("Entry %1 of %2: %3")
+      .arg(m_selectedVolumeEntry + 1)
+      .arg(static_cast<int>(m_volumeEntries.size()))
+      .arg(entry.name.empty() ? QString::fromStdString(m_loadSpec.getFilename()) : QString::fromStdString(entry.name)));
   m_volumeEntryDock->setVisible(m_volumeEntries.size() > 1);
 }
 
 void
 agaveGui::refreshResolutionControl()
 {
-  if (!m_viewToolbar || m_volumeEntries.empty() ||
-      m_volumeEntries[m_selectedVolumeEntry].sources.empty()) {
+  if (!m_viewToolbar || m_volumeEntries.empty() || m_volumeEntries[m_selectedVolumeEntry].sources.empty()) {
     return;
   }
   const auto& source = m_volumeEntries[m_selectedVolumeEntry].sources.front();
@@ -1212,11 +1329,10 @@ agaveGui::refreshResolutionControl()
     m_viewToolbar->resolutionLevel->addItem(
       tr("%1 × %2 × %3").arg(level.sizeX()).arg(level.sizeY()).arg(level.sizeZ()));
   }
-  const auto current = std::find_if(levels.begin(), levels.end(), [&](const MultiscaleDims& level) {
-    return level.path == source.subpath;
-  });
+  const auto current = std::find_if(
+    levels.begin(), levels.end(), [&](const MultiscaleDims& level) { return level.path == source.subpath; });
   m_resolutionLevel = current == levels.end() ? static_cast<int>(levels.size()) - 1
-                                                : static_cast<int>(std::distance(levels.begin(), current));
+                                              : static_cast<int>(std::distance(levels.begin(), current));
   m_viewToolbar->resolutionLevel->setCurrentIndex(m_resolutionLevel);
   m_viewToolbar->resolutionLevel->setEnabled(!m_autoResolution && levels.size() > 1);
 }
@@ -1281,8 +1397,8 @@ agaveGui::selectResolutionLevel(int index)
     }
     const auto levels = reader->loadMultiscaleDims(source.url, source.scene);
     if (static_cast<size_t>(index) >= levels.size()) {
-      QMessageBox::warning(this, tr("Resolution unavailable"),
-                           tr("A source in this volume entry has no matching resolution level."));
+      QMessageBox::warning(
+        this, tr("Resolution unavailable"), tr("A source in this volume entry has no matching resolution level."));
       refreshResolutionControl();
       return;
     }
@@ -1518,9 +1634,10 @@ agaveGui::open(const std::string& file, const Serialize::ViewerState* vs, bool i
   if (!vs && numScenes > 1) {
     std::vector<Serialize::VolumeEntry> entries;
     entries.reserve(numScenes);
-    const auto selectedLevel = std::find_if(multiscaledims.begin(), multiscaledims.end(), [&](const MultiscaleDims& level) {
-      return level.path == loadSpec.subpath;
-    });
+    const auto selectedLevel =
+      std::find_if(multiscaledims.begin(), multiscaledims.end(), [&](const MultiscaleDims& level) {
+        return level.path == loadSpec.subpath;
+      });
     const size_t levelIndex = selectedLevel == multiscaledims.end()
                                 ? 0
                                 : static_cast<size_t>(std::distance(multiscaledims.begin(), selectedLevel));
@@ -1618,11 +1735,12 @@ agaveGui::appendSource()
 
   bool accepted = false;
   const QString path = QInputDialog::getText(this,
-                                            tr("Append source as channels"),
-                                            tr("Local file, directory, or URL:"),
-                                            QLineEdit::Normal,
-                                            QString(),
-                                            &accepted).trimmed();
+                                             tr("Append source as channels"),
+                                             tr("Local file, directory, or URL:"),
+                                             QLineEdit::Normal,
+                                             QString(),
+                                             &accepted)
+                         .trimmed();
   if (!accepted || path.isEmpty()) {
     return;
   }
@@ -1639,14 +1757,8 @@ agaveGui::appendSource()
   }
   uint32_t sourceScene = 0;
   if (sceneCount > 1) {
-    const int selected = QInputDialog::getInt(this,
-                                              tr("Select source scene"),
-                                              tr("Scene index:"),
-                                              0,
-                                              0,
-                                              static_cast<int>(sceneCount - 1),
-                                              1,
-                                              &accepted);
+    const int selected = QInputDialog::getInt(
+      this, tr("Select source scene"), tr("Scene index:"), 0, 0, static_cast<int>(sceneCount - 1), 1, &accepted);
     if (!accepted) {
       return;
     }
@@ -1690,8 +1802,8 @@ agaveGui::appendSource()
     }
   }
   const LoadSpec originalSpec = m_loadSpec;
-  std::shared_ptr<IFileReader> originalReader(FileReader::getReader(originalSpec.filepath,
-                                                                    originalSpec.isImageSequence));
+  std::shared_ptr<IFileReader> originalReader(
+    FileReader::getReader(originalSpec.filepath, originalSpec.isImageSequence));
   const VolumeDimensions dimensions = originalReader->loadDimensions(originalSpec.filepath, originalSpec.scene);
   onImageLoaded(combined.image, originalSpec, dimensions, nullptr, originalReader, true);
   m_volumeEntries = std::move(proposedEntries);
@@ -2029,7 +2141,7 @@ agaveGui::viewerStateToApp(const Serialize::ViewerState& v)
   m_appScene.m_timeLine.setCurrentTime(v.timeline.currentTime);
 
   m_currentScene = !v.volumeEntries.empty() && v.selectedVolumeEntry < v.volumeEntries.size() &&
-                           !v.volumeEntries[v.selectedVolumeEntry].sources.empty()
+                       !v.volumeEntries[v.selectedVolumeEntry].sources.empty()
                      ? static_cast<int>(v.volumeEntries[v.selectedVolumeEntry].sources.front().scene)
                      : static_cast<int>(v.datasets[0].scene);
 
