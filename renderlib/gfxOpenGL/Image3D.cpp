@@ -73,9 +73,9 @@ Image3D::render(const CCamera& camera, const Scene* scene, const RenderSettings*
 {
   m_image3d_shader->bind();
 
-  m_image3d_shader->GAMMA_MIN = renderSettings->m_GammaMin;
-  m_image3d_shader->GAMMA_MAX = renderSettings->m_GammaMax;
-  m_image3d_shader->GAMMA_SCALE = renderSettings->m_GammaScale;
+  m_image3d_shader->GAMMA_MIN = renderSettings->m_RayMarchSettings.m_GammaMin;
+  m_image3d_shader->GAMMA_MAX = renderSettings->m_RayMarchSettings.m_GammaMax;
+  m_image3d_shader->GAMMA_SCALE = renderSettings->m_RayMarchSettings.m_GammaScale;
   m_image3d_shader->BRIGHTNESS = (1.0f - camera.m_Film.m_Exposure) + 1.0f;
   m_image3d_shader->DENSITY = renderSettings->m_RenderSettings.m_DensityScale / 100.0f;
   m_image3d_shader->maskAlpha = 1.0;

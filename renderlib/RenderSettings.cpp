@@ -20,9 +20,7 @@ RenderSettings::operator=(const RenderSettings& Other)
   m_DenoiseParams = Other.m_DenoiseParams;
   m_NoIterations = Other.m_NoIterations;
   m_RenderSettings = Other.m_RenderSettings;
-  m_GammaMin = Other.m_GammaMin;
-  m_GammaMax = Other.m_GammaMax;
-  m_GammaScale = Other.m_GammaScale;
+  m_RayMarchSettings = Other.m_RayMarchSettings;
   m_SliceView = Other.m_SliceView;
 
   return *this;

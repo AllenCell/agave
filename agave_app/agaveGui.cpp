@@ -1072,9 +1072,9 @@ agaveGui::applyVoleSettings(const vole::Session& session)
     m_renderSettings.m_RenderSettings.m_DensityScale = *session.density;
   }
   const auto gamma = vole::gammaFromLevels(session.levels);
-  m_renderSettings.m_GammaMin = gamma.min;
-  m_renderSettings.m_GammaMax = gamma.max;
-  m_renderSettings.m_GammaScale = gamma.scale;
+  m_renderSettings.m_RayMarchSettings.m_GammaMin = gamma.min;
+  m_renderSettings.m_RayMarchSettings.m_GammaMax = gamma.max;
+  m_renderSettings.m_RayMarchSettings.m_GammaScale = gamma.scale;
   if (session.region) {
     const auto& r = *session.region;
     m_appScene.m_roi.SetMinP(glm::vec3(r[0][0], r[1][0], r[2][0]));
@@ -2169,9 +2169,9 @@ agaveGui::viewerStateToApp(const Serialize::ViewerState& v)
   m_appScene.m_timeStampDisplayMode = static_cast<Scene::TimeStampDisplayMode>(v.timeStampFormat);
 
   m_renderSettings.m_RenderSettings.m_DensityScale = v.density;
-  m_renderSettings.m_GammaMin = v.gamma[0];
-  m_renderSettings.m_GammaMax = v.gamma[1];
-  m_renderSettings.m_GammaScale = v.gamma[2];
+  m_renderSettings.m_RayMarchSettings.m_GammaMin = v.gamma[0];
+  m_renderSettings.m_RayMarchSettings.m_GammaMax = v.gamma[1];
+  m_renderSettings.m_RayMarchSettings.m_GammaScale = v.gamma[2];
   m_renderSettings.m_RenderSettings.m_StepSizeFactor = v.pathTracer.primaryStepSize;
   m_renderSettings.m_RenderSettings.m_StepSizeFactorShadow = v.pathTracer.secondaryStepSize;
   m_renderSettings.m_RenderSettings.m_MultichannelBlendMode =
@@ -2320,7 +2320,9 @@ agaveGui::appToViewerState()
   v.camera.aperture = m_qcamera.GetAperture().GetSize();
   v.camera.focalDistance = m_qcamera.GetFocus().GetFocalDistance();
   v.density = m_renderSettings.m_RenderSettings.m_DensityScale;
-  v.gamma = { m_renderSettings.m_GammaMin, m_renderSettings.m_GammaMax, m_renderSettings.m_GammaScale };
+  v.gamma = { m_renderSettings.m_RayMarchSettings.m_GammaMin,
+              m_renderSettings.m_RayMarchSettings.m_GammaMax,
+              m_renderSettings.m_RayMarchSettings.m_GammaScale };
   v.interpolate = m_renderSettings.m_RenderSettings.m_InterpolatedVolumeSampling;
 
   switch (m_qrendersettings.GetRendererType()) {

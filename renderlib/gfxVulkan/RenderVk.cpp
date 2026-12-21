@@ -652,10 +652,11 @@ RenderVk::updateUniformBuffer(const CCamera& camera)
                                        static_cast<float>(std::max<uint32_t>(1, m_h)),
                                        camera.m_OrthoScale,
                                        m_renderSettings->m_RenderSettings.m_DensityScale / 100.0f);
+  const auto& rayMarchSettings = m_renderSettings->m_RayMarchSettings;
   uniforms.colorParams = glm::vec4((1.0f - camera.m_Film.m_Exposure) + 1.0f,
-                                   m_renderSettings->m_GammaMin,
-                                   m_renderSettings->m_GammaMax,
-                                   m_renderSettings->m_GammaScale);
+                                   rayMarchSettings.m_GammaMin,
+                                   rayMarchSettings.m_GammaMax,
+                                   rayMarchSettings.m_GammaScale);
   uniforms.lutMin = m_volume.lutMin();
   uniforms.lutMax = m_volume.lutMax();
   uniforms.background = glm::vec4(m_scene->m_material.m_backgroundColor[0],
