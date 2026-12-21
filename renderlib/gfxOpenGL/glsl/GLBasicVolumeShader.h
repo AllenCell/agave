@@ -91,6 +91,8 @@ public:
   float DENSITY;
   float maskAlpha;
   int BREAK_STEPS;
+  glm::vec3 volumeScale;
+  float SLICES;
   glm::vec3 AABB_CLIP_MIN;
   glm::vec3 AABB_CLIP_MAX;
   glm::vec3 flipVolumeAxes;
@@ -110,5 +112,5 @@ private:
   int uModelViewMatrix, uProjectionMatrix, uDataRangeMin, uDataRangeMax, uBreakSteps, uAABBClipMin, uAABBClipMax,
     uFlipVolumeAxes, uInverseModelViewMatrix, uCameraPosition, uResolution, uGammaMin, uGammaMax, uGammaScale,
     uBrightness, uDensity, uMaskAlpha, uTextureAtlas, uTextureAtlasMask, uIsPerspective, uOrthoScale;
-  int uClipPlane;
+  int uClipPlane, uVolumeScale, uSlices;
 };

@@ -39,6 +39,7 @@ struct alignas(16) VolumeUniforms
   glm::vec4 lutMin = glm::vec4(0.0f);
   glm::vec4 lutMax = glm::vec4(1.0f);
   glm::vec4 background = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+  glm::vec4 volumeScaleSlices = glm::vec4(1.0f);
 };
 
 const std::array<float, 24> kCubeVertices = {
@@ -642,6 +643,7 @@ RenderVk::updateUniformBuffer(const CCamera& camera)
 
   uniforms.aabbMinMode = glm::vec4(m_scene->m_roi.GetMinP() - glm::vec3(0.5f), volumeShaderMode());
   uniforms.aabbMaxSteps = glm::vec4(m_scene->m_roi.GetMaxP() - glm::vec3(0.5f), rayStepCount());
+  uniforms.volumeScaleSlices = glm::vec4(scales, static_cast<float>(m_scene->m_volume->sizeZ()));
 
   const glm::ivec3 flip = m_scene->m_volume->getVolumeAxesFlipped();
   uniforms.flipAxesPerspective = glm::vec4(static_cast<float>(flip.x),

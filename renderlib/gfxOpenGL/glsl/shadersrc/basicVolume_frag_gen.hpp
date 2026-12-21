@@ -30,6 +30,8 @@ uniform float BRIGHTNESS;
 uniform float DENSITY;
 uniform float maskAlpha;
 uniform int BREAK_STEPS;
+uniform vec3 volumeScale;
+uniform float SLICES;
 uniform vec3 AABB_CLIP_MIN;
 uniform vec3 AABB_CLIP_MAX;
 uniform vec3 flipVolumeAxes;
@@ -125,16 +127,15 @@ vec4
 integrateVolume(vec4 eye_o, vec4 eye_d, float tnear, float tfar, float clipNear, float clipFar, sampler3D textureAtlas)
 {
   vec4 C = vec4(0.0);
-  float tend = min(tfar, clipFar);
-  float tbegin = tnear;
   const int maxSteps = 512;
-  float csteps = clamp(float(BREAK_STEPS), 1.0, float(maxSteps));
-  float invstep = 1.0 / csteps;
-  float r = 0.5 - 1.0 * rand(eye_d.xy);
+  float scaledSteps = float(BREAK_STEPS) * length(eye_d.xyz / volumeScale);
+  float csteps = clamp(scaledSteps, 1.0, float(maxSteps));
+  float invstep = (tfar - tnear) / csteps;
+  float r = (SLICES == 1.0) ? 0.0 : rand(eye_d.xy);
   float tstep = invstep;
   float tfarsurf = r * tstep;
-  float overflow = mod((tfarsurf - tend), tstep);
-  float t = tbegin + overflow;
+  float overflow = mod((tfarsurf - tfar), tstep);
+  float t = tnear + overflow;
   t += r * tstep;
   float tdist = 0.0;
   int numSteps = 0;
@@ -157,7 +158,7 @@ integrateVolume(vec4 eye_o, vec4 eye_d, float tnear, float tfar, float clipNear,
     C = (1.0 - C.w) * col + C;
     t += tstep;
     numSteps = i;
-    if (t > tend)
+    if (t > tfar || t > tnear + clipFar)
       break;
     if (C.w > 1.0)
       break;
