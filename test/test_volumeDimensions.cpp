@@ -3,6 +3,22 @@
 #include "renderlib/Logging.h"
 #include "renderlib/VolumeDimensions.h"
 
+TEST_CASE("Auto resolution uses the first level within the memory budget", "[volumeDimensions]")
+{
+  auto level = [](int64_t side) {
+    MultiscaleDims dims;
+    dims.dimensionOrder = { "X", "Y", "Z", "C" };
+    dims.shape = { side, side, side, 2 };
+    return dims;
+  };
+  const std::vector<MultiscaleDims> levels = { level(1024), level(512), level(256) };
+  REQUIRE(chooseAutoResolutionLevel({}, 2) == -1);
+  REQUIRE(chooseAutoResolutionLevel(levels, 2) == 1);
+  REQUIRE(chooseAutoResolutionLevel(levels, 8) == 2);
+  REQUIRE(chooseAutoResolutionLevel(levels, 1) == 1);
+  REQUIRE(chooseAutoResolutionLevel({ level(256), level(128) }, 2) == 0);
+}
+
 TEST_CASE("VolumeDimensions", "[volumeDimensions]")
 {
   // do not log errors from validation during testing

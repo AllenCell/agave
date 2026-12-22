@@ -392,3 +392,21 @@ MultiscaleDims::scaleT() const
   int64_t i = getIndex(this->dimensionOrder, "T");
   return i > -1 ? scale[i] : 1.0f;
 }
+
+int
+chooseAutoResolutionLevel(const std::vector<MultiscaleDims>& levels, uint32_t channelCount)
+{
+  if (levels.empty()) {
+    return -1;
+  }
+  constexpr long double memoryBudget = 1024.0L * 1024.0L * 1024.0L;
+  for (size_t i = 0; i < levels.size(); ++i) {
+    const auto& level = levels[i];
+    const long double bytes =
+      static_cast<long double>(level.sizeX()) * level.sizeY() * level.sizeZ() * channelCount * sizeof(uint16_t);
+    if (bytes >= 0.0L && bytes <= memoryBudget) {
+      return static_cast<int>(i);
+    }
+  }
+  return static_cast<int>(levels.size()) - 1;
+}

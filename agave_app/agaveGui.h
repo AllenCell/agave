@@ -82,7 +82,6 @@ private slots:
   void appendSource();
   void selectVolumeEntry(int index);
   void selectResolutionLevel(int index);
-  void selectResolutionMode(int index);
   void openRecentFile();
   void updateRecentFileActions();
   void quit();
@@ -218,7 +217,6 @@ private:
   QDockWidget* m_volumeEntryDock = nullptr;
   QSlider* m_volumeEntrySlider = nullptr;
   QLabel* m_volumeEntryLabel = nullptr;
-  bool m_autoResolution = true;
   int m_resolutionLevel = 0;
 
   AgaveSettings m_settings;

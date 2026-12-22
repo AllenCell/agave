@@ -127,10 +127,9 @@ ViewToolbar::ViewToolbar(QWidget* parent)
     menu->exec(axisViewButton->mapToGlobal(axisViewButton->rect().bottomLeft() + QPoint(0, 4)));
   });
 
+  toolbarLayout->addItem(new QSpacerItem(spacing, 0, QSizePolicy::Fixed, QSizePolicy::Expanding));
+
   toolbarLayout->addWidget(new QLabel(tr("Resolution"), this));
-  resolutionMode = new QComboBox(this);
-  resolutionMode->addItems({ tr("Auto"), tr("Manual") });
-  toolbarLayout->addWidget(resolutionMode);
   resolutionLevel = new QComboBox(this);
   resolutionLevel->setMinimumWidth(130);
   resolutionLevel->setEnabled(false);

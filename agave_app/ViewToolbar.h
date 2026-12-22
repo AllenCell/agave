@@ -33,6 +33,5 @@ public:
   QPushButton* axisHelperButton;
   QPushButton* rotateButton;
   QPushButton* translateButton;
-  QComboBox* resolutionMode;
   QComboBox* resolutionLevel;
 };

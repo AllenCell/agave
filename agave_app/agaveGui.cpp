@@ -189,10 +189,6 @@ agaveGui::agaveGui(QWidget* parent)
   vlayout->setContentsMargins(0, 0, 0, 0);
   vlayout->setSpacing(2);
   m_viewToolbar = new ViewToolbar(m_viewWithToolbar);
-  connect(m_viewToolbar->resolutionMode,
-          QOverload<int>::of(&QComboBox::currentIndexChanged),
-          this,
-          &agaveGui::selectResolutionMode);
   connect(m_viewToolbar->resolutionLevel,
           QOverload<int>::of(&QComboBox::currentIndexChanged),
           this,
@@ -937,10 +933,6 @@ agaveGui::openVole(const vole::Session& session)
   }
   m_volumeEntries = std::move(entries);
   m_selectedVolumeEntry = static_cast<uint32_t>(selected);
-  m_autoResolution = !session.useExactScaleLevel.value_or(false);
-  if (session.scaleLevelIndex || !m_autoResolution) {
-    m_resolutionLevel = session.scaleLevelIndex.value_or(0);
-  }
   refreshVolumeEntryControl();
   refreshResolutionControl();
   refreshDataStatus();
@@ -1324,11 +1316,8 @@ agaveGui::refreshResolutionControl()
     return;
   }
   const auto levels = reader->loadMultiscaleDims(source.url, source.scene);
-  const QSignalBlocker modeBlocker(m_viewToolbar->resolutionMode);
   const QSignalBlocker levelBlocker(m_viewToolbar->resolutionLevel);
-  m_viewToolbar->resolutionMode->setVisible(levels.size() > 1);
   m_viewToolbar->resolutionLevel->setVisible(levels.size() > 1);
-  m_viewToolbar->resolutionMode->setCurrentIndex(m_autoResolution ? 0 : 1);
   m_viewToolbar->resolutionLevel->clear();
   for (const auto& level : levels) {
     m_viewToolbar->resolutionLevel->addItem(
@@ -1339,7 +1328,7 @@ agaveGui::refreshResolutionControl()
   m_resolutionLevel = current == levels.end() ? static_cast<int>(levels.size()) - 1
                                               : static_cast<int>(std::distance(levels.begin(), current));
   m_viewToolbar->resolutionLevel->setCurrentIndex(m_resolutionLevel);
-  m_viewToolbar->resolutionLevel->setEnabled(!m_autoResolution && levels.size() > 1);
+  m_viewToolbar->resolutionLevel->setEnabled(levels.size() > 1);
 }
 
 void
@@ -1358,33 +1347,6 @@ agaveGui::refreshDataStatus()
                                         *m_appScene.m_volume,
                                         m_resolutionLevel);
   }
-}
-
-void
-agaveGui::selectResolutionMode(int index)
-{
-  m_autoResolution = index == 0;
-  m_viewToolbar->resolutionLevel->setEnabled(!m_autoResolution);
-  if (!m_autoResolution || m_volumeEntries.empty()) {
-    return;
-  }
-  const auto& source = m_volumeEntries[m_selectedVolumeEntry].sources.front();
-  std::unique_ptr<IFileReader> reader(FileReader::getReader(source.url, source.isImageSequence));
-  if (!reader) {
-    return;
-  }
-  const auto levels = reader->loadMultiscaleDims(source.url, source.scene);
-  constexpr double memoryBudget = 1024.0 * 1024.0 * 1024.0;
-  int selected = static_cast<int>(levels.size()) - 1;
-  for (size_t i = 0; i < levels.size(); ++i) {
-    const double bytes = static_cast<double>(levels[i].sizeX()) * levels[i].sizeY() * levels[i].sizeZ() *
-                         m_appScene.m_volume->sizeC() * sizeof(uint16_t);
-    if (bytes <= memoryBudget) {
-      selected = static_cast<int>(i);
-      break;
-    }
-  }
-  selectResolutionLevel(selected);
 }
 
 void
@@ -1438,7 +1400,6 @@ agaveGui::onImageLoaded(std::shared_ptr<ImageXYZC> image,
   if (vs && !vs->volumeEntries.empty()) {
     m_volumeEntries = vs->volumeEntries;
     m_selectedVolumeEntry = vs->selectedVolumeEntry;
-    m_autoResolution = vs->autoResolution;
   } else if (!vs) {
     Serialize::VolumeEntry entry;
     entry.sources.push_back(fromLoadSpec(loadSpec));
@@ -2241,7 +2202,9 @@ agaveGui::appToViewerState()
   v.datasets.push_back(fromLoadSpec(m_loadSpec));
   v.volumeEntries = m_volumeEntries;
   v.selectedVolumeEntry = m_selectedVolumeEntry;
-  v.autoResolution = m_autoResolution;
+  // Preserve the serialized field for older ViewerState readers. The selected
+  // source subpath now records the explicit level used by the UI.
+  v.autoResolution = false;
   if (v.volumeEntries.empty()) {
     Serialize::VolumeEntry entry;
     entry.sources = v.datasets;
