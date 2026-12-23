@@ -37,6 +37,7 @@
 #include "renderDialog.h"
 
 #include <QAction>
+#include <QComboBox>
 #include <QElapsedTimer>
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -181,6 +182,10 @@ agaveGui::agaveGui(QWidget* parent)
   vlayout->setContentsMargins(0, 0, 0, 0);
   vlayout->setSpacing(2);
   m_viewToolbar = new ViewToolbar(m_viewWithToolbar);
+  connect(m_viewToolbar->resolutionMode, QOverload<int>::of(&QComboBox::currentIndexChanged),
+          this, &agaveGui::selectResolutionMode);
+  connect(m_viewToolbar->resolutionLevel, QOverload<int>::of(&QComboBox::currentIndexChanged),
+          this, &agaveGui::selectResolutionLevel);
   connect(m_viewToolbar->topViewButton, &QPushButton::clicked, this, &agaveGui::view_top);
   connect(m_viewToolbar->bottomViewButton, &QPushButton::clicked, this, &agaveGui::view_bottom);
   connect(m_viewToolbar->leftViewButton, &QPushButton::clicked, this, &agaveGui::view_left);
@@ -1184,6 +1189,102 @@ agaveGui::refreshVolumeEntryControl()
 }
 
 void
+agaveGui::refreshResolutionControl()
+{
+  if (!m_viewToolbar || m_volumeEntries.empty() ||
+      m_volumeEntries[m_selectedVolumeEntry].sources.empty()) {
+    return;
+  }
+  const auto& source = m_volumeEntries[m_selectedVolumeEntry].sources.front();
+  std::unique_ptr<IFileReader> reader(FileReader::getReader(source.url, source.isImageSequence));
+  if (!reader) {
+    return;
+  }
+  const auto levels = reader->loadMultiscaleDims(source.url, source.scene);
+  const QSignalBlocker modeBlocker(m_viewToolbar->resolutionMode);
+  const QSignalBlocker levelBlocker(m_viewToolbar->resolutionLevel);
+  m_viewToolbar->resolutionMode->setVisible(levels.size() > 1);
+  m_viewToolbar->resolutionLevel->setVisible(levels.size() > 1);
+  m_viewToolbar->resolutionMode->setCurrentIndex(m_autoResolution ? 0 : 1);
+  m_viewToolbar->resolutionLevel->clear();
+  for (const auto& level : levels) {
+    m_viewToolbar->resolutionLevel->addItem(
+      tr("%1 × %2 × %3").arg(level.sizeX()).arg(level.sizeY()).arg(level.sizeZ()));
+  }
+  const auto current = std::find_if(levels.begin(), levels.end(), [&](const MultiscaleDims& level) {
+    return level.path == source.subpath;
+  });
+  m_resolutionLevel = current == levels.end() ? static_cast<int>(levels.size()) - 1
+                                                : static_cast<int>(std::distance(levels.begin(), current));
+  m_viewToolbar->resolutionLevel->setCurrentIndex(m_resolutionLevel);
+  m_viewToolbar->resolutionLevel->setEnabled(!m_autoResolution && levels.size() > 1);
+}
+
+void
+agaveGui::selectResolutionMode(int index)
+{
+  m_autoResolution = index == 0;
+  m_viewToolbar->resolutionLevel->setEnabled(!m_autoResolution);
+  if (!m_autoResolution || m_volumeEntries.empty()) {
+    return;
+  }
+  const auto& source = m_volumeEntries[m_selectedVolumeEntry].sources.front();
+  std::unique_ptr<IFileReader> reader(FileReader::getReader(source.url, source.isImageSequence));
+  if (!reader) {
+    return;
+  }
+  const auto levels = reader->loadMultiscaleDims(source.url, source.scene);
+  constexpr double memoryBudget = 1024.0 * 1024.0 * 1024.0;
+  int selected = static_cast<int>(levels.size()) - 1;
+  for (size_t i = 0; i < levels.size(); ++i) {
+    const double bytes = static_cast<double>(levels[i].sizeX()) * levels[i].sizeY() * levels[i].sizeZ() *
+                         m_appScene.m_volume->sizeC() * sizeof(uint16_t);
+    if (bytes <= memoryBudget) {
+      selected = static_cast<int>(i);
+      break;
+    }
+  }
+  selectResolutionLevel(selected);
+}
+
+void
+agaveGui::selectResolutionLevel(int index)
+{
+  if (index < 0 || m_volumeEntries.empty() || index == m_resolutionLevel) {
+    return;
+  }
+  auto entries = m_volumeEntries;
+  auto& entry = entries[m_selectedVolumeEntry];
+  for (auto& source : entry.sources) {
+    std::unique_ptr<IFileReader> reader(FileReader::getReader(source.url, source.isImageSequence));
+    if (!reader) {
+      return;
+    }
+    const auto levels = reader->loadMultiscaleDims(source.url, source.scene);
+    if (static_cast<size_t>(index) >= levels.size()) {
+      QMessageBox::warning(this, tr("Resolution unavailable"),
+                           tr("A source in this volume entry has no matching resolution level."));
+      refreshResolutionControl();
+      return;
+    }
+    const auto dims = levels[static_cast<size_t>(index)].getVolumeDimensions();
+    source.subpath = levels[static_cast<size_t>(index)].path;
+    source.clipRegion = { 0, dims.sizeX, 0, dims.sizeY, 0, dims.sizeZ };
+  }
+  const auto originalEntries = m_volumeEntries;
+  const uint32_t selectedEntry = m_selectedVolumeEntry;
+  if (openVolumeEntry(entry)) {
+    m_volumeEntries = std::move(entries);
+    m_selectedVolumeEntry = selectedEntry;
+    m_resolutionLevel = index;
+  } else {
+    m_volumeEntries = originalEntries;
+  }
+  refreshVolumeEntryControl();
+  refreshResolutionControl();
+}
+
+void
 agaveGui::onImageLoaded(std::shared_ptr<ImageXYZC> image,
                         const LoadSpec& loadSpec,
                         const VolumeDimensions& dims,
@@ -1196,6 +1297,7 @@ agaveGui::onImageLoaded(std::shared_ptr<ImageXYZC> image,
   if (vs && !vs->volumeEntries.empty()) {
     m_volumeEntries = vs->volumeEntries;
     m_selectedVolumeEntry = vs->selectedVolumeEntry;
+    m_autoResolution = vs->autoResolution;
   } else if (!vs) {
     Serialize::VolumeEntry entry;
     entry.sources.push_back(fromLoadSpec(loadSpec));
@@ -1203,6 +1305,7 @@ agaveGui::onImageLoaded(std::shared_ptr<ImageXYZC> image,
     m_selectedVolumeEntry = 0;
   }
   refreshVolumeEntryControl();
+  refreshResolutionControl();
 
   if (vs) {
     // make sure that ViewerState is consistent with loaded file
@@ -1991,6 +2094,7 @@ agaveGui::appToViewerState()
   v.datasets.push_back(fromLoadSpec(m_loadSpec));
   v.volumeEntries = m_volumeEntries;
   v.selectedVolumeEntry = m_selectedVolumeEntry;
+  v.autoResolution = m_autoResolution;
   if (v.volumeEntries.empty()) {
     Serialize::VolumeEntry entry;
     entry.sources = v.datasets;

@@ -3,6 +3,8 @@
 #include "renderlib/CCamera.h"
 
 #include <QFile>
+#include <QComboBox>
+#include <QLabel>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QIconEngine>
@@ -124,6 +126,15 @@ ViewToolbar::ViewToolbar(QWidget* parent)
   connect(axisViewButton, &QPushButton::clicked, [menu, this]() {
     menu->exec(axisViewButton->mapToGlobal(axisViewButton->rect().bottomLeft() + QPoint(0, 4)));
   });
+
+  toolbarLayout->addWidget(new QLabel(tr("Resolution"), this));
+  resolutionMode = new QComboBox(this);
+  resolutionMode->addItems({ tr("Auto"), tr("Manual") });
+  toolbarLayout->addWidget(resolutionMode);
+  resolutionLevel = new QComboBox(this);
+  resolutionLevel->setMinimumWidth(130);
+  resolutionLevel->setEnabled(false);
+  toolbarLayout->addWidget(resolutionLevel);
 
 #if 0
   toolbarLayout->addItem(new QSpacerItem(spacing, 0, QSizePolicy::Fixed, QSizePolicy::Expanding));
