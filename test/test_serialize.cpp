@@ -223,6 +223,24 @@ TEST_CASE("Json Serialization", "[serialize]")
     REQUIRE(settings.sliceIndices == std::array<uint32_t, 3>{ 0, 0, 0 });
   }
 
+  SECTION("Volume entries round trip with multiple sources and source scenes")
+  {
+    Serialize::ViewerState state;
+    Serialize::VolumeEntry first;
+    first.name = "first";
+    first.sources = { Serialize::LoadSettings{}, Serialize::LoadSettings{} };
+    first.sources[0].url = "a.czi";
+    first.sources[0].scene = 2;
+    first.sources[1].url = "b.ome.zarr";
+    first.sources[1].scene = 1;
+    first.metadata = { { "sample", "A" } };
+    state.volumeEntries = { first, first };
+    state.selectedVolumeEntry = 1;
+
+    const nlohmann::json json = state;
+    REQUIRE(json.get<Serialize::ViewerState>() == state);
+  }
+
   SECTION("Use defaults and error out on bad json")
   {
     // missing fields use the struct defaults

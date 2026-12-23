@@ -44,6 +44,21 @@ struct LoadSettings
                                               clipRegion)
 };
 
+// A selectable volume entry. Each source contributes its selected channels in
+// order; its scene field selects a scene within that particular source.
+struct VolumeEntry
+{
+  std::string name;
+  std::vector<LoadSettings> sources;
+  nlohmann::json metadata = nlohmann::json::object();
+
+  bool operator==(const VolumeEntry& other) const
+  {
+    return name == other.name && sources == other.sources && metadata == other.metadata;
+  }
+  NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(VolumeEntry, name, sources, metadata)
+};
+
 struct Transform
 {
   std::array<float, 3> translation = { 0, 0, 0 };
@@ -109,7 +124,10 @@ struct ClipPlane
 
 struct ViewerState
 {
+  // Legacy single-entry source list, retained for existing saved states.
   std::vector<LoadSettings> datasets;
+  std::vector<VolumeEntry> volumeEntries;
+  uint32_t selectedVolumeEntry = 0;
 
   // the app version that wrote this data
   std::array<uint32_t, 3> version{ 0, 0, 0 };
@@ -151,7 +169,9 @@ struct ViewerState
 
   bool operator==(const ViewerState& other) const
   {
-    return datasets == other.datasets && version == other.version && rendererType == other.rendererType &&
+    return datasets == other.datasets && volumeEntries == other.volumeEntries &&
+           selectedVolumeEntry == other.selectedVolumeEntry && version == other.version &&
+           rendererType == other.rendererType &&
            sliceIndices == other.sliceIndices && pathTracer == other.pathTracer &&
            timeline == other.timeline && clipRegion == other.clipRegion && clipPlane == other.clipPlane &&
            scale == other.scale && flipAxis == other.flipAxis && camera == other.camera &&
@@ -163,6 +183,8 @@ struct ViewerState
   }
   NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(ViewerState,
                                               datasets,
+                                              volumeEntries,
+                                              selectedVolumeEntry,
                                               version,
                                               rendererType,
                                               sliceIndices,
