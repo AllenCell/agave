@@ -13,6 +13,7 @@ struct CombinedVolumeResult
   std::shared_ptr<ImageXYZC> image;
   std::string error;
   std::vector<std::string> warnings;
+  std::vector<LoadSpec> resolvedSources;
 };
 
 // Loads every source through AGAVE's format-independent reader dispatch and
