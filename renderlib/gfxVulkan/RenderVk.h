@@ -45,6 +45,7 @@ protected:
   virtual bool usesProgressiveAccumulation() const;
   virtual float volumeShaderMode() const;
   virtual float rayStepCount() const;
+  gfxApi::ClearColor backgroundClearColor() const;
   void renderToFramebuffer(const CCamera& camera, Framebuffer& framebuffer);
 
   bool prepareToRender();
@@ -66,8 +67,6 @@ protected:
   uint32_t m_h = 0;
 
 private:
-  gfxApi::ClearColor backgroundClearColor() const;
-
   VolumeTextureVk m_volume;
   size_t m_gpuBytes = 0;
 
