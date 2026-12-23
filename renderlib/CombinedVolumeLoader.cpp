@@ -31,7 +31,37 @@ loadCombinedVolume(const std::vector<LoadSpec>& sources)
   images.reserve(sources.size());
   size_t channelCount = 0;
   for (const auto& source : sources) {
-    auto image = FileReader::loadAndCache(source);
+    LoadSpec selected = source;
+    if (selected.subpath.empty() || selected.maxx == 0 || selected.maxy == 0 || selected.maxz == 0) {
+      std::unique_ptr<IFileReader> reader(FileReader::getReader(selected.filepath, selected.isImageSequence));
+      if (!reader) {
+        result.error = "Unsupported source: " + selected.filepath;
+        return result;
+      }
+      const auto levels = reader->loadMultiscaleDims(selected.filepath, selected.scene);
+      if (levels.empty()) {
+        result.error = "No volume dimensions found for source: " + selected.filepath;
+        return result;
+      }
+      const auto selectedLevel = std::find_if(levels.begin(), levels.end(), [&](const MultiscaleDims& candidate) {
+        return candidate.path == selected.subpath;
+      });
+      const auto& level = selectedLevel == levels.end() ? levels.back() : *selectedLevel;
+      const auto dims = level.getVolumeDimensions();
+      if (selected.subpath.empty()) {
+        selected.subpath = level.path;
+      }
+      if (selected.maxx == 0) {
+        selected.maxx = dims.sizeX;
+      }
+      if (selected.maxy == 0) {
+        selected.maxy = dims.sizeY;
+      }
+      if (selected.maxz == 0) {
+        selected.maxz = dims.sizeZ;
+      }
+    }
+    auto image = FileReader::loadAndCache(selected);
     if (!image) {
       result.error = "Could not load source: " + source.filepath;
       return result;

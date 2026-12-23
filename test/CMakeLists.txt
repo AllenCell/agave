@@ -19,6 +19,7 @@ target_sources(agave_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/test_cameraManipulation.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/test_commands.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/test_combinedVolume.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/test_bffManifest.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/test_fileReaderTestVolume.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/test_fileReaderDicom.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/test_histogram.cpp"
@@ -41,6 +42,7 @@ target_sources(agave_test PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/shadersrc/readVolume.comp"
   "${CMAKE_CURRENT_SOURCE_DIR}/shadersrc/readVolume_comp_spv.hpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../agave_app/commandBuffer.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../agave_app/BffManifest.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../agave_app/commandBuffer.h"
 )
 

@@ -40,6 +40,8 @@ target_sources(agaveapp PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/AppearanceDockWidget.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/AppearanceSettingsWidget.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/AppearanceSettingsWidget.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/BffManifest.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/BffManifest.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Camera.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/Camera.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/CameraDockWidget.cpp"
