@@ -107,6 +107,8 @@ target_sources(renderlib PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/version.hpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/ViewerWindow.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/ViewerWindow.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/VoleState.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/VoleState.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/VolumeDimensions.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/VolumeDimensions.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/VolumeInfoToJson.cpp"
