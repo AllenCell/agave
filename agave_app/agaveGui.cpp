@@ -14,6 +14,7 @@
 #include "renderlib/VoleState.h"
 #include "renderlib/VolumeDimensions.h"
 #include "renderlib/CacheManager.h"
+#include "renderlib/CombinedVolumeLoader.h"
 #include "renderlib/gfxapi/Backend.h"
 #include "renderlib/io/FileReader.h"
 #include "renderlib/io/FileReaderTestVolume.h"
@@ -38,6 +39,8 @@
 #include <QElapsedTimer>
 #include <QFileDialog>
 #include <QHBoxLayout>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -329,6 +332,10 @@ agaveGui::createActions()
   m_openVoleJsonAction->setStatusTip(tr("Open a Vol-E JSON session file, applying its image and settings"));
   connect(m_openVoleJsonAction, &QAction::triggered, this, &agaveGui::openVoleJson);
 
+  m_appendSourceAction = new QAction(tr("Append source as channels..."), this);
+  m_appendSourceAction->setStatusTip(tr("Append channels from a local file, local directory, or URL"));
+  connect(m_appendSourceAction, &QAction::triggered, this, &agaveGui::appendSource);
+
   m_quitAction = new QAction(tr("&Quit"), this);
   m_quitAction->setShortcuts(QKeySequence::Quit);
   m_quitAction->setStatusTip(tr("Quit the application"));
@@ -430,6 +437,7 @@ agaveGui::createMenus()
   m_fileMenu->addAction(m_openJsonAction);
   m_fileMenu->addAction(m_openVoleUrlAction);
   m_fileMenu->addAction(m_openVoleJsonAction);
+  m_fileMenu->addAction(m_appendSourceAction);
   m_fileMenu->addSeparator();
   m_fileMenu->addSeparator();
   m_fileMenu->addAction(m_saveImageAction);
@@ -652,8 +660,9 @@ agaveGui::openJson()
       nlohmann::json j = nlohmann::json::parse(saveDataString);
       Serialize::ViewerState s;
       s = stateFromJson(j);
-      if (!s.datasets.empty()) {
-        if (!open(s.datasets[0].url, &s)) {
+      if (!s.volumeEntries.empty() && s.selectedVolumeEntry < s.volumeEntries.size()) {
+        const auto& entry = s.volumeEntries[s.selectedVolumeEntry];
+        if (!openVolumeEntry(entry, &s)) {
           showOpenFailedMessageBox(file);
         }
       }
@@ -1097,6 +1106,15 @@ agaveGui::onImageLoaded(std::shared_ptr<ImageXYZC> image,
                         bool keepCurrentUISettings)
 {
   m_loadSpec = loadSpec;
+  if (vs && !vs->volumeEntries.empty()) {
+    m_volumeEntries = vs->volumeEntries;
+    m_selectedVolumeEntry = vs->selectedVolumeEntry;
+  } else if (!vs) {
+    Serialize::VolumeEntry entry;
+    entry.sources.push_back(fromLoadSpec(loadSpec));
+    m_volumeEntries = { std::move(entry) };
+    m_selectedVolumeEntry = 0;
+  }
 
   if (vs) {
     // make sure that ViewerState is consistent with loaded file
@@ -1286,6 +1304,139 @@ agaveGui::open(const std::string& file, const Serialize::ViewerState* vs, bool i
   }
   onImageLoaded(image, loadSpec, dims, vs, reader, keepCurrentUISettings);
   return true;
+}
+
+bool
+agaveGui::openVolumeEntry(const Serialize::VolumeEntry& entry, const Serialize::ViewerState* state)
+{
+  if (entry.sources.empty()) {
+    return false;
+  }
+  if (entry.sources.size() == 1) {
+    return open(entry.sources.front().url, state, entry.sources.front().isImageSequence);
+  }
+  std::vector<LoadSpec> specs;
+  specs.reserve(entry.sources.size());
+  for (const auto& source : entry.sources) {
+    specs.push_back(loadSettingsToSpec(source));
+  }
+  const LoadSpec& primary = specs.front();
+  std::shared_ptr<IFileReader> reader(FileReader::getReader(primary.filepath, primary.isImageSequence));
+  if (!reader) {
+    return false;
+  }
+  const VolumeDimensions dims = reader->loadDimensions(primary.filepath, primary.scene);
+  QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
+  auto combined = loadCombinedVolume(specs);
+  QApplication::restoreOverrideCursor();
+  if (!combined.image) {
+    QMessageBox::warning(this, tr("Cannot open combined volume"), QString::fromStdString(combined.error));
+    return false;
+  }
+  if (!combined.warnings.empty()) {
+    QString details;
+    for (const auto& warning : combined.warnings) {
+      details += QString::fromStdString(warning) + '\n';
+    }
+    if (QMessageBox::warning(this,
+                             tr("Source coordinate mismatch"),
+                             details + tr("Continue aligning channels by voxel index?"),
+                             QMessageBox::Ok | QMessageBox::Cancel,
+                             QMessageBox::Cancel) != QMessageBox::Ok) {
+      return false;
+    }
+  }
+  onImageLoaded(combined.image, primary, dims, state, reader, true);
+  return true;
+}
+
+void
+agaveGui::appendSource()
+{
+  if (!m_appScene.m_volume || m_volumeEntries.empty()) {
+    QMessageBox::information(this, tr("Append source"), tr("Open a volume before appending channels."));
+    return;
+  }
+
+  bool accepted = false;
+  const QString path = QInputDialog::getText(this,
+                                            tr("Append source as channels"),
+                                            tr("Local file, directory, or URL:"),
+                                            QLineEdit::Normal,
+                                            QString(),
+                                            &accepted).trimmed();
+  if (!accepted || path.isEmpty()) {
+    return;
+  }
+  const std::string filepath = path.toStdString();
+  std::shared_ptr<IFileReader> reader(FileReader::getReader(filepath));
+  if (!reader) {
+    showOpenFailedMessageBox(path, tr("Unsupported source type"));
+    return;
+  }
+  const uint32_t sceneCount = reader->loadNumScenes(filepath);
+  if (sceneCount == 0) {
+    showOpenFailedMessageBox(path, tr("No source scenes found"));
+    return;
+  }
+  uint32_t sourceScene = 0;
+  if (sceneCount > 1) {
+    const int selected = QInputDialog::getInt(this,
+                                              tr("Select source scene"),
+                                              tr("Scene index:"),
+                                              0,
+                                              0,
+                                              static_cast<int>(sceneCount - 1),
+                                              1,
+                                              &accepted);
+    if (!accepted) {
+      return;
+    }
+    sourceScene = static_cast<uint32_t>(selected);
+  }
+  const auto levels = reader->loadMultiscaleDims(filepath, sourceScene);
+  if (levels.empty()) {
+    showOpenFailedMessageBox(path, tr("No image dimensions found"));
+    return;
+  }
+  LoadDialog dialog(filepath, levels, sourceScene, this);
+  if (dialog.exec() != QDialog::Accepted) {
+    return;
+  }
+  const LoadSpec appended = dialog.getLoadSpec();
+  auto proposedEntries = m_volumeEntries;
+  auto& entry = proposedEntries[m_selectedVolumeEntry];
+  entry.sources.push_back(fromLoadSpec(appended));
+  std::vector<LoadSpec> specs;
+  for (const auto& source : entry.sources) {
+    specs.push_back(loadSettingsToSpec(source));
+  }
+  QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
+  auto combined = loadCombinedVolume(specs);
+  QApplication::restoreOverrideCursor();
+  if (!combined.image) {
+    QMessageBox::warning(this, tr("Cannot append source"), QString::fromStdString(combined.error));
+    return;
+  }
+  if (!combined.warnings.empty()) {
+    QString details;
+    for (const auto& warning : combined.warnings) {
+      details += QString::fromStdString(warning) + '\n';
+    }
+    if (QMessageBox::warning(this,
+                             tr("Source coordinate mismatch"),
+                             details + tr("Continue aligning channels by voxel index?"),
+                             QMessageBox::Ok | QMessageBox::Cancel,
+                             QMessageBox::Cancel) != QMessageBox::Ok) {
+      return;
+    }
+  }
+  const LoadSpec originalSpec = m_loadSpec;
+  std::shared_ptr<IFileReader> originalReader(FileReader::getReader(originalSpec.filepath,
+                                                                    originalSpec.isImageSequence));
+  const VolumeDimensions dimensions = originalReader->loadDimensions(originalSpec.filepath, originalSpec.scene);
+  onImageLoaded(combined.image, originalSpec, dimensions, nullptr, originalReader, true);
+  m_volumeEntries = std::move(proposedEntries);
 }
 
 void
@@ -1706,9 +1857,13 @@ agaveGui::appToViewerState()
   v.version = { AICS_VERSION_MAJOR, AICS_VERSION_MINOR, AICS_VERSION_PATCH };
 
   v.datasets.push_back(fromLoadSpec(m_loadSpec));
-  Serialize::VolumeEntry entry;
-  entry.sources = v.datasets;
-  v.volumeEntries.push_back(std::move(entry));
+  v.volumeEntries = m_volumeEntries;
+  v.selectedVolumeEntry = m_selectedVolumeEntry;
+  if (v.volumeEntries.empty()) {
+    Serialize::VolumeEntry entry;
+    entry.sources = v.datasets;
+    v.volumeEntries.push_back(std::move(entry));
+  }
 
   if (m_appScene.m_volume) {
     v.scale[0] = m_appScene.m_volume->physicalSizeX();
