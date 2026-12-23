@@ -13,6 +13,7 @@ class QStatisticsWidget : public QTreeWidget
 
 public:
   QStatisticsWidget(QWidget* pParent = nullptr);
+  ~QStatisticsWidget() override;
 
   QSize sizeHint() const override;
 

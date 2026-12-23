@@ -39,6 +39,7 @@ struct alignas(16) VolumeUniforms
   glm::vec4 lutMin = glm::vec4(0.0f);
   glm::vec4 lutMax = glm::vec4(1.0f);
   glm::vec4 background = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+  glm::vec4 volumeScaleSlices = glm::vec4(1.0f);
 };
 
 const std::array<float, 24> kCubeVertices = {
@@ -642,6 +643,7 @@ RenderVk::updateUniformBuffer(const CCamera& camera)
 
   uniforms.aabbMinMode = glm::vec4(m_scene->m_roi.GetMinP() - glm::vec3(0.5f), volumeShaderMode());
   uniforms.aabbMaxSteps = glm::vec4(m_scene->m_roi.GetMaxP() - glm::vec3(0.5f), rayStepCount());
+  uniforms.volumeScaleSlices = glm::vec4(scales, static_cast<float>(m_scene->m_volume->sizeZ()));
 
   const glm::ivec3 flip = m_scene->m_volume->getVolumeAxesFlipped();
   uniforms.flipAxesPerspective = glm::vec4(static_cast<float>(flip.x),
@@ -652,9 +654,11 @@ RenderVk::updateUniformBuffer(const CCamera& camera)
                                        static_cast<float>(std::max<uint32_t>(1, m_h)),
                                        camera.m_OrthoScale,
                                        m_renderSettings->m_RenderSettings.m_DensityScale / 100.0f);
-  const float iterationSeed =
-    usesProgressiveAccumulation() ? static_cast<float>(m_renderSettings->GetNoIterations() + 1) : 0.0f;
-  uniforms.colorParams = glm::vec4((1.0f - camera.m_Film.m_Exposure) + 1.0f, iterationSeed, 1.0f, 1.3657f);
+  const auto& rayMarchSettings = m_renderSettings->m_RayMarchSettings;
+  uniforms.colorParams = glm::vec4((1.0f - camera.m_Film.m_Exposure) + 1.0f,
+                                   rayMarchSettings.m_GammaMin,
+                                   rayMarchSettings.m_GammaMax,
+                                   rayMarchSettings.m_GammaScale);
   uniforms.lutMin = m_volume.lutMin();
   uniforms.lutMax = m_volume.lutMax();
   uniforms.background = glm::vec4(m_scene->m_material.m_backgroundColor[0],

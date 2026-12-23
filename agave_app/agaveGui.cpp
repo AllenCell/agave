@@ -39,6 +39,8 @@
 #include <QAction>
 #include <QComboBox>
 #include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFile>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -49,8 +51,13 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QSettings>
 #include <QToolBar>
+#include <QTimer>
+#include <QUrl>
 
 #include <algorithm>
 #include <filesystem>
@@ -182,10 +189,10 @@ agaveGui::agaveGui(QWidget* parent)
   vlayout->setContentsMargins(0, 0, 0, 0);
   vlayout->setSpacing(2);
   m_viewToolbar = new ViewToolbar(m_viewWithToolbar);
-  connect(m_viewToolbar->resolutionMode, QOverload<int>::of(&QComboBox::currentIndexChanged),
-          this, &agaveGui::selectResolutionMode);
-  connect(m_viewToolbar->resolutionLevel, QOverload<int>::of(&QComboBox::currentIndexChanged),
-          this, &agaveGui::selectResolutionLevel);
+  connect(m_viewToolbar->resolutionLevel,
+          QOverload<int>::of(&QComboBox::currentIndexChanged),
+          this,
+          &agaveGui::selectResolutionLevel);
   connect(m_viewToolbar->topViewButton, &QPushButton::clicked, this, &agaveGui::view_top);
   connect(m_viewToolbar->bottomViewButton, &QPushButton::clicked, this, &agaveGui::view_bottom);
   connect(m_viewToolbar->leftViewButton, &QPushButton::clicked, this, &agaveGui::view_left);
@@ -296,11 +303,10 @@ void
 agaveGui::refreshSliceState(bool centerIndices)
 {
   if (m_appScene.m_volume) {
-    m_renderSettings.m_SliceView.setDimensions(
-      glm::ivec3(static_cast<int>(m_appScene.m_volume->sizeX()),
-                 static_cast<int>(m_appScene.m_volume->sizeY()),
-                 static_cast<int>(m_appScene.m_volume->sizeZ())),
-      centerIndices);
+    m_renderSettings.m_SliceView.setDimensions(glm::ivec3(static_cast<int>(m_appScene.m_volume->sizeX()),
+                                                          static_cast<int>(m_appScene.m_volume->sizeY()),
+                                                          static_cast<int>(m_appScene.m_volume->sizeZ())),
+                                               centerIndices);
   } else {
     m_renderSettings.m_SliceView.setDimensions(glm::ivec3(1), centerIndices);
   }
@@ -764,12 +770,60 @@ agaveGui::openVoleUrl()
     return;
   }
 
+  openVoleLink(dlg.textValue().trimmed().toStdString());
+}
+
+bool
+agaveGui::openVoleLink(const std::string& link)
+{
   try {
-    vole::Session session = vole::parseUrl(dlg.textValue().trimmed().toStdString());
-    openVole(session);
+    vole::Session session = vole::parseUrl(link);
+    if (session.manifestUrl) {
+      const QUrl manifestUrl(QString::fromStdString(*session.manifestUrl));
+      QByteArray data;
+      if (manifestUrl.isLocalFile()) {
+        QFile input(manifestUrl.toLocalFile());
+        if (!input.open(QIODevice::ReadOnly)) {
+          throw std::runtime_error("Could not open Vol-E manifest: " + input.errorString().toStdString());
+        }
+        data = input.readAll();
+      } else if (manifestUrl.scheme() == "http" || manifestUrl.scheme() == "https") {
+        QNetworkAccessManager manager;
+        QNetworkReply* reply = manager.get(QNetworkRequest(manifestUrl));
+        QEventLoop loop;
+        QTimer timeout;
+        timeout.setSingleShot(true);
+        connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+        timeout.start(30000);
+        if (!reply->isFinished()) {
+          loop.exec();
+        }
+        if (!timeout.isActive()) {
+          reply->abort();
+          throw std::runtime_error("Timed out fetching Vol-E manifest.");
+        }
+        if (reply->error() != QNetworkReply::NoError) {
+          throw std::runtime_error("Could not fetch Vol-E manifest: " + reply->errorString().toStdString());
+        }
+        data = reply->readAll();
+      } else {
+        throw std::runtime_error("Vol-E manifest must use an HTTP(S) or file URL.");
+      }
+      if (data.size() > 16 * 1024 * 1024) {
+        throw std::runtime_error("Vol-E manifest exceeds the 16 MiB size limit.");
+      }
+      const auto manifest = nlohmann::json::parse(data.toStdString());
+      const auto manifestSession = vole::parseJson(manifest);
+      session.scenes = manifestSession.scenes;
+      session.metadata = manifestSession.metadata;
+      session.unresolvedSource = false;
+    }
+    return openVole(session);
   } catch (std::exception& e) {
     LOG_ERROR << "Failed to read Vol-E link: " << e.what();
     QMessageBox::warning(this, tr("Open Vol-E Link"), tr("Could not read the Vol-E link:\n%1").arg(e.what()));
+    return false;
   }
 }
 
@@ -782,8 +836,8 @@ agaveGui::openVoleJson()
 #ifdef __linux__
   options |= QFileDialog::DontUseNativeDialog;
 #endif
-  QString file =
-    QFileDialog::getOpenFileName(this, tr("Open Vol-E JSON"), dir, tr("JSON files (*.json);;All files (*)"), nullptr, options);
+  QString file = QFileDialog::getOpenFileName(
+    this, tr("Open Vol-E JSON"), dir, tr("JSON files (*.json);;All files (*)"), nullptr, options);
   if (file.isEmpty()) {
     return;
   }
@@ -815,14 +869,73 @@ agaveGui::openVole(const vole::Session& session)
     return false;
   }
 
-  // open() returns true even if the user cancels the load dialog, so detect a real load by the volume changing.
-  std::shared_ptr<ImageXYZC> previous = m_appScene.m_volume;
-  if (!open(vole::imageUrl(session))) {
+  std::vector<std::vector<std::string>> sceneUrls = session.scenes;
+  bool sourceScenes = false;
+  if (sceneUrls.size() == 1 && sceneUrls.front().size() == 1) {
+    const auto& url = sceneUrls.front().front();
+    std::unique_ptr<IFileReader> reader(FileReader::getReader(url));
+    if (reader) {
+      const int count = reader->loadNumScenes(url);
+      if (count > 1) {
+        sceneUrls.assign(static_cast<size_t>(count), { url });
+        sourceScenes = true;
+      }
+    }
+  }
+  if (session.selectedScene && sceneUrls.size() > 1 &&
+      static_cast<size_t>(*session.selectedScene) >= sceneUrls.size()) {
+    QMessageBox::warning(this, tr("Open Vol-E"), tr("The selected scene is unavailable."));
     return false;
   }
-  if (!m_appScene.m_volume || m_appScene.m_volume == previous) {
+  std::vector<Serialize::VolumeEntry> entries;
+  entries.reserve(sceneUrls.size());
+  for (size_t sceneIndex = 0; sceneIndex < sceneUrls.size(); ++sceneIndex) {
+    Serialize::VolumeEntry entry;
+    entry.name = "Scene " + std::to_string(sceneIndex);
+    if (sceneIndex < session.metadata.size()) {
+      entry.metadata = session.metadata[sceneIndex];
+    }
+    for (const auto& url : sceneUrls[sceneIndex]) {
+      Serialize::LoadSettings source;
+      source.url = url;
+      if (sourceScenes) {
+        source.scene = static_cast<uint32_t>(sceneIndex);
+      } else if (sceneUrls.size() == 1) {
+        source.scene = static_cast<uint32_t>(session.selectedScene.value_or(0));
+      }
+      source.time = static_cast<uint32_t>(std::max(0, session.time.value_or(0)));
+      // A Vol-E URL may record the current scale even while automatic resolution is enabled.
+      // Use it for the initial load; keep AGAVE's automatic mode selected unless esl is true.
+      if (session.scaleLevelIndex || session.useExactScaleLevel.value_or(false)) {
+        std::unique_ptr<IFileReader> reader(FileReader::getReader(url));
+        if (!reader) {
+          QMessageBox::warning(
+            this, tr("Open Vol-E"), tr("Unsupported volume source: %1").arg(QString::fromStdString(url)));
+          return false;
+        }
+        const auto levels = reader->loadMultiscaleDims(url, source.scene);
+        const int level = session.scaleLevelIndex.value_or(0);
+        if (level < 0 || static_cast<size_t>(level) >= levels.size()) {
+          QMessageBox::warning(this,
+                               tr("Open Vol-E"),
+                               tr("Requested resolution level is unavailable for %1").arg(QString::fromStdString(url)));
+          return false;
+        }
+        source.subpath = levels[static_cast<size_t>(level)].path;
+      }
+      entry.sources.push_back(std::move(source));
+    }
+    entries.push_back(std::move(entry));
+  }
+  const size_t selected = sceneUrls.size() == 1 ? 0 : static_cast<size_t>(session.selectedScene.value_or(0));
+  if (!openVolumeEntry(entries[selected])) {
     return false;
   }
+  m_volumeEntries = std::move(entries);
+  m_selectedVolumeEntry = static_cast<uint32_t>(selected);
+  refreshVolumeEntryControl();
+  refreshResolutionControl();
+  refreshDataStatus();
 
   std::vector<std::string> notes = applyVoleSettings(session);
   notes.insert(notes.begin(), session.ignoredSettings.begin(), session.ignoredSettings.end());
@@ -855,7 +968,7 @@ agaveGui::applyVoleSettings(const vole::Session& session)
   // View and render mode. AGAVE renderer ids: 0 ray march, 1 path trace, 2 Z, 3 Y, 4 X, 5 triple slice.
   {
     const int currentId = m_qrendersettings.GetRendererType();
-    int id = currentId;
+    int id = 0; // Vol-E defaults to ray marching for a 3D view.
     if (session.viewMode && *session.viewMode != vole::ViewMode::ThreeD) {
       switch (*session.viewMode) {
         case vole::ViewMode::Z:
@@ -873,10 +986,7 @@ agaveGui::applyVoleSettings(const vole::Session& session)
       }
     } else if (session.viewMode || session.renderMode) {
       // 3D view: choose between ray march and path trace
-      id = currentId < 2 ? currentId : 0;
-      if (session.renderMode) {
-        id = (*session.renderMode == vole::RenderMode::PathTrace) ? 1 : 0;
-      }
+      id = (session.renderMode && *session.renderMode == vole::RenderMode::PathTrace) ? 1 : 0;
     }
     if (session.renderMode && *session.renderMode == vole::RenderMode::MaxProject) {
       notes.push_back("max intensity projection (shown with ray march rendering)");
@@ -890,16 +1000,16 @@ agaveGui::applyVoleSettings(const vole::Session& session)
   // Slice positions: normalized 0-1 per axis in Vol-E; voxel indices in AGAVE.
   if (session.slice) {
     const glm::ivec3 dims = m_renderSettings.m_SliceView.dimensions;
-    m_renderSettings.m_SliceView.indices =
-      glm::ivec3(vole::sliceIndexFromPosition((*session.slice)[0], dims.x),
-                 vole::sliceIndexFromPosition((*session.slice)[1], dims.y),
-                 vole::sliceIndexFromPosition((*session.slice)[2], dims.z));
+    m_renderSettings.m_SliceView.indices = glm::ivec3(vole::sliceIndexFromPosition((*session.slice)[0], dims.x),
+                                                      vole::sliceIndexFromPosition((*session.slice)[1], dims.y),
+                                                      vole::sliceIndexFromPosition((*session.slice)[2], dims.z));
     m_renderSettings.m_SliceView.clampIndices();
     m_slicedock->setSliceState(m_renderSettings.m_SliceView);
   }
 
   // Camera and brightness (exposure).
-  if (is3d && (session.camera || session.brightness)) {
+  if (is3d) {
+    constexpr float voleDefaultFov = 20.0f;
     ViewerWindow* vw = m_view->borrowRenderer();
     vw->beginCameraChange();
     CCamera& cam = vw->m_CCamera;
@@ -920,17 +1030,20 @@ agaveGui::applyVoleSettings(const vole::Session& session)
       if (vc.orthoScale) {
         cam.SetProjectionMode(ORTHOGRAPHIC);
         cam.m_OrthoScale = *vc.orthoScale;
-      } else if (vc.fov) {
+      } else {
         cam.SetProjectionMode(PERSPECTIVE);
-        cam.m_FovV = *vc.fov;
-        m_qcamera.GetProjection().SetFieldOfView(*vc.fov);
+        const float fov = vc.fov.value_or(voleDefaultFov);
+        cam.m_FovV = fov;
+        m_qcamera.GetProjection().SetFieldOfView(fov);
       }
+    } else {
+      cam.SetProjectionMode(PERSPECTIVE);
+      cam.m_FovV = voleDefaultFov;
+      m_qcamera.GetProjection().SetFieldOfView(voleDefaultFov);
     }
-    if (session.brightness) {
-      const float exposure = std::clamp(*session.brightness / 100.0f, 0.0f, 1.0f);
-      cam.m_Film.m_Exposure = exposure;
-      m_qcamera.GetFilm().SetExposure(exposure);
-    }
+    const float exposure = vole::cameraExposureFromBrightness(session);
+    cam.m_Film.m_Exposure = 1.0f - exposure;
+    m_qcamera.GetFilm().SetExposure(exposure);
     vw->endCameraChange();
     m_renderSettings.m_DirtyFlags.SetFlag(CameraDirty);
     m_viewToolbar->initFromCamera(m_view->getCamera());
@@ -944,12 +1057,14 @@ agaveGui::applyVoleSettings(const vole::Session& session)
   if (session.boundingBoxColor) {
     std::copy(session.boundingBoxColor->begin(), session.boundingBoxColor->end(), mat.m_boundingBoxColor);
   }
-  if (session.showBoundingBox) {
-    mat.m_showBoundingBox = *session.showBoundingBox;
-  }
-  if (session.density) {
-    m_renderSettings.m_RenderSettings.m_DensityScale = *session.density;
-  }
+  mat.m_showBoundingBox = session.showBoundingBox.value_or(false);
+  // Vol-E defaults to 50; AGAVE's pathtrace-oriented settings default to 8.5.
+  // The raymarch shaders divide this percentage by 100 before sampling.
+  m_renderSettings.m_RenderSettings.m_DensityScale = vole::densityPercent(session);
+  const auto gamma = vole::gammaFromLevels(session.levels);
+  m_renderSettings.m_RayMarchSettings.m_GammaMin = gamma.min;
+  m_renderSettings.m_RayMarchSettings.m_GammaMax = gamma.max;
+  m_renderSettings.m_RayMarchSettings.m_GammaScale = gamma.scale;
   if (session.region) {
     const auto& r = *session.region;
     m_appScene.m_roi.SetMinP(glm::vec3(r[0][0], r[1][0], r[2][0]));
@@ -1181,19 +1296,18 @@ agaveGui::refreshVolumeEntryControl()
   m_volumeEntrySlider->setRange(0, static_cast<int>(m_volumeEntries.size()) - 1);
   m_volumeEntrySlider->setValue(static_cast<int>(m_selectedVolumeEntry));
   const auto& entry = m_volumeEntries[m_selectedVolumeEntry];
-  m_volumeEntryLabel->setText(tr("Entry %1 of %2: %3")
-                                .arg(m_selectedVolumeEntry + 1)
-                                .arg(static_cast<int>(m_volumeEntries.size()))
-                                .arg(entry.name.empty() ? QString::fromStdString(m_loadSpec.getFilename())
-                                                        : QString::fromStdString(entry.name)));
+  m_volumeEntryLabel->setText(
+    tr("Entry %1 of %2: %3")
+      .arg(m_selectedVolumeEntry + 1)
+      .arg(static_cast<int>(m_volumeEntries.size()))
+      .arg(entry.name.empty() ? QString::fromStdString(m_loadSpec.getFilename()) : QString::fromStdString(entry.name)));
   m_volumeEntryDock->setVisible(m_volumeEntries.size() > 1);
 }
 
 void
 agaveGui::refreshResolutionControl()
 {
-  if (!m_viewToolbar || m_volumeEntries.empty() ||
-      m_volumeEntries[m_selectedVolumeEntry].sources.empty()) {
+  if (!m_viewToolbar || m_volumeEntries.empty() || m_volumeEntries[m_selectedVolumeEntry].sources.empty()) {
     return;
   }
   const auto& source = m_volumeEntries[m_selectedVolumeEntry].sources.front();
@@ -1202,23 +1316,19 @@ agaveGui::refreshResolutionControl()
     return;
   }
   const auto levels = reader->loadMultiscaleDims(source.url, source.scene);
-  const QSignalBlocker modeBlocker(m_viewToolbar->resolutionMode);
   const QSignalBlocker levelBlocker(m_viewToolbar->resolutionLevel);
-  m_viewToolbar->resolutionMode->setVisible(levels.size() > 1);
   m_viewToolbar->resolutionLevel->setVisible(levels.size() > 1);
-  m_viewToolbar->resolutionMode->setCurrentIndex(m_autoResolution ? 0 : 1);
   m_viewToolbar->resolutionLevel->clear();
   for (const auto& level : levels) {
     m_viewToolbar->resolutionLevel->addItem(
       tr("%1 × %2 × %3").arg(level.sizeX()).arg(level.sizeY()).arg(level.sizeZ()));
   }
-  const auto current = std::find_if(levels.begin(), levels.end(), [&](const MultiscaleDims& level) {
-    return level.path == source.subpath;
-  });
+  const auto current = std::find_if(
+    levels.begin(), levels.end(), [&](const MultiscaleDims& level) { return level.path == source.subpath; });
   m_resolutionLevel = current == levels.end() ? static_cast<int>(levels.size()) - 1
-                                                : static_cast<int>(std::distance(levels.begin(), current));
+                                              : static_cast<int>(std::distance(levels.begin(), current));
   m_viewToolbar->resolutionLevel->setCurrentIndex(m_resolutionLevel);
-  m_viewToolbar->resolutionLevel->setEnabled(!m_autoResolution && levels.size() > 1);
+  m_viewToolbar->resolutionLevel->setEnabled(levels.size() > 1);
 }
 
 void
@@ -1240,33 +1350,6 @@ agaveGui::refreshDataStatus()
 }
 
 void
-agaveGui::selectResolutionMode(int index)
-{
-  m_autoResolution = index == 0;
-  m_viewToolbar->resolutionLevel->setEnabled(!m_autoResolution);
-  if (!m_autoResolution || m_volumeEntries.empty()) {
-    return;
-  }
-  const auto& source = m_volumeEntries[m_selectedVolumeEntry].sources.front();
-  std::unique_ptr<IFileReader> reader(FileReader::getReader(source.url, source.isImageSequence));
-  if (!reader) {
-    return;
-  }
-  const auto levels = reader->loadMultiscaleDims(source.url, source.scene);
-  constexpr double memoryBudget = 1024.0 * 1024.0 * 1024.0;
-  int selected = static_cast<int>(levels.size()) - 1;
-  for (size_t i = 0; i < levels.size(); ++i) {
-    const double bytes = static_cast<double>(levels[i].sizeX()) * levels[i].sizeY() * levels[i].sizeZ() *
-                         m_appScene.m_volume->sizeC() * sizeof(uint16_t);
-    if (bytes <= memoryBudget) {
-      selected = static_cast<int>(i);
-      break;
-    }
-  }
-  selectResolutionLevel(selected);
-}
-
-void
 agaveGui::selectResolutionLevel(int index)
 {
   if (index < 0 || m_volumeEntries.empty() || index == m_resolutionLevel) {
@@ -1281,8 +1364,8 @@ agaveGui::selectResolutionLevel(int index)
     }
     const auto levels = reader->loadMultiscaleDims(source.url, source.scene);
     if (static_cast<size_t>(index) >= levels.size()) {
-      QMessageBox::warning(this, tr("Resolution unavailable"),
-                           tr("A source in this volume entry has no matching resolution level."));
+      QMessageBox::warning(
+        this, tr("Resolution unavailable"), tr("A source in this volume entry has no matching resolution level."));
       refreshResolutionControl();
       return;
     }
@@ -1317,7 +1400,6 @@ agaveGui::onImageLoaded(std::shared_ptr<ImageXYZC> image,
   if (vs && !vs->volumeEntries.empty()) {
     m_volumeEntries = vs->volumeEntries;
     m_selectedVolumeEntry = vs->selectedVolumeEntry;
-    m_autoResolution = vs->autoResolution;
   } else if (!vs) {
     Serialize::VolumeEntry entry;
     entry.sources.push_back(fromLoadSpec(loadSpec));
@@ -1518,9 +1600,10 @@ agaveGui::open(const std::string& file, const Serialize::ViewerState* vs, bool i
   if (!vs && numScenes > 1) {
     std::vector<Serialize::VolumeEntry> entries;
     entries.reserve(numScenes);
-    const auto selectedLevel = std::find_if(multiscaledims.begin(), multiscaledims.end(), [&](const MultiscaleDims& level) {
-      return level.path == loadSpec.subpath;
-    });
+    const auto selectedLevel =
+      std::find_if(multiscaledims.begin(), multiscaledims.end(), [&](const MultiscaleDims& level) {
+        return level.path == loadSpec.subpath;
+      });
     const size_t levelIndex = selectedLevel == multiscaledims.end()
                                 ? 0
                                 : static_cast<size_t>(std::distance(multiscaledims.begin(), selectedLevel));
@@ -1618,11 +1701,12 @@ agaveGui::appendSource()
 
   bool accepted = false;
   const QString path = QInputDialog::getText(this,
-                                            tr("Append source as channels"),
-                                            tr("Local file, directory, or URL:"),
-                                            QLineEdit::Normal,
-                                            QString(),
-                                            &accepted).trimmed();
+                                             tr("Append source as channels"),
+                                             tr("Local file, directory, or URL:"),
+                                             QLineEdit::Normal,
+                                             QString(),
+                                             &accepted)
+                         .trimmed();
   if (!accepted || path.isEmpty()) {
     return;
   }
@@ -1639,14 +1723,8 @@ agaveGui::appendSource()
   }
   uint32_t sourceScene = 0;
   if (sceneCount > 1) {
-    const int selected = QInputDialog::getInt(this,
-                                              tr("Select source scene"),
-                                              tr("Scene index:"),
-                                              0,
-                                              0,
-                                              static_cast<int>(sceneCount - 1),
-                                              1,
-                                              &accepted);
+    const int selected = QInputDialog::getInt(
+      this, tr("Select source scene"), tr("Scene index:"), 0, 0, static_cast<int>(sceneCount - 1), 1, &accepted);
     if (!accepted) {
       return;
     }
@@ -1690,8 +1768,8 @@ agaveGui::appendSource()
     }
   }
   const LoadSpec originalSpec = m_loadSpec;
-  std::shared_ptr<IFileReader> originalReader(FileReader::getReader(originalSpec.filepath,
-                                                                    originalSpec.isImageSequence));
+  std::shared_ptr<IFileReader> originalReader(
+    FileReader::getReader(originalSpec.filepath, originalSpec.isImageSequence));
   const VolumeDimensions dimensions = originalReader->loadDimensions(originalSpec.filepath, originalSpec.scene);
   onImageLoaded(combined.image, originalSpec, dimensions, nullptr, originalReader, true);
   m_volumeEntries = std::move(proposedEntries);
@@ -2029,7 +2107,7 @@ agaveGui::viewerStateToApp(const Serialize::ViewerState& v)
   m_appScene.m_timeLine.setCurrentTime(v.timeline.currentTime);
 
   m_currentScene = !v.volumeEntries.empty() && v.selectedVolumeEntry < v.volumeEntries.size() &&
-                           !v.volumeEntries[v.selectedVolumeEntry].sources.empty()
+                       !v.volumeEntries[v.selectedVolumeEntry].sources.empty()
                      ? static_cast<int>(v.volumeEntries[v.selectedVolumeEntry].sources.front().scene)
                      : static_cast<int>(v.datasets[0].scene);
 
@@ -2050,6 +2128,9 @@ agaveGui::viewerStateToApp(const Serialize::ViewerState& v)
   m_appScene.m_timeStampDisplayMode = static_cast<Scene::TimeStampDisplayMode>(v.timeStampFormat);
 
   m_renderSettings.m_RenderSettings.m_DensityScale = v.density;
+  m_renderSettings.m_RayMarchSettings.m_GammaMin = v.gamma[0];
+  m_renderSettings.m_RayMarchSettings.m_GammaMax = v.gamma[1];
+  m_renderSettings.m_RayMarchSettings.m_GammaScale = v.gamma[2];
   m_renderSettings.m_RenderSettings.m_StepSizeFactor = v.pathTracer.primaryStepSize;
   m_renderSettings.m_RenderSettings.m_StepSizeFactorShadow = v.pathTracer.secondaryStepSize;
   m_renderSettings.m_RenderSettings.m_MultichannelBlendMode =
@@ -2121,7 +2202,9 @@ agaveGui::appToViewerState()
   v.datasets.push_back(fromLoadSpec(m_loadSpec));
   v.volumeEntries = m_volumeEntries;
   v.selectedVolumeEntry = m_selectedVolumeEntry;
-  v.autoResolution = m_autoResolution;
+  // Preserve the serialized field for older ViewerState readers. The selected
+  // source subpath now records the explicit level used by the UI.
+  v.autoResolution = false;
   if (v.volumeEntries.empty()) {
     Serialize::VolumeEntry entry;
     entry.sources = v.datasets;
@@ -2198,6 +2281,9 @@ agaveGui::appToViewerState()
   v.camera.aperture = m_qcamera.GetAperture().GetSize();
   v.camera.focalDistance = m_qcamera.GetFocus().GetFocalDistance();
   v.density = m_renderSettings.m_RenderSettings.m_DensityScale;
+  v.gamma = { m_renderSettings.m_RayMarchSettings.m_GammaMin,
+              m_renderSettings.m_RayMarchSettings.m_GammaMax,
+              m_renderSettings.m_RayMarchSettings.m_GammaScale };
   v.interpolate = m_renderSettings.m_RenderSettings.m_InterpolatedVolumeSampling;
 
   switch (m_qrendersettings.GetRendererType()) {

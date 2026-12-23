@@ -43,6 +43,13 @@ QStatisticsWidget::QStatisticsWidget(QWidget* pParent)
   // QString&)));
 }
 
+QStatisticsWidget::~QStatisticsWidget()
+{
+  if (mStatusObject) {
+    mStatusObject->removeObserver(&mStatusObserver);
+  }
+}
+
 void
 QStatisticsWidget::set(std::shared_ptr<CStatus> status)
 {

@@ -65,18 +65,31 @@ struct Camera
   std::optional<float> orthoScale; // orthographic
 };
 
+struct GammaSettings
+{
+  float min = 0.0f;
+  float max = 1.0f;
+  float scale = 1.0f;
+};
+
 struct Session
 {
   // scenes[i] is the list of sources (image URLs) that Vol-E combines into scene i.
   std::vector<std::vector<std::string>> scenes;
-  // true if the data came from a Vol-E "manifest" or local-storage "collectionid", which cannot be resolved here
+  std::vector<nlohmann::json> metadata;
+  // true if a source still needs resolution (for example, browser-local collectionid).
   bool unresolvedSource = false;
+  std::optional<std::string> manifestUrl;
 
   std::optional<int> time;
+  std::optional<int> selectedScene;
+  std::optional<bool> useExactScaleLevel;
+  std::optional<int> scaleLevelIndex;
   std::optional<std::array<float, 3>> backgroundColor; // 0-1 RGB
   std::optional<std::array<float, 3>> boundingBoxColor;
   std::optional<bool> showBoundingBox;
   std::optional<float> density;                              // 0-100
+  std::optional<std::array<float, 3>> levels;                // Vol-E slider values in the 0-255 range
   std::optional<std::array<std::array<float, 2>, 3>> region; // [[xmin,xmax],[ymin,ymax],[zmin,zmax]] in 0-1
 
   std::optional<ViewMode> viewMode;
@@ -103,7 +116,7 @@ Session
 parseJson(const nlohmann::json& doc);
 
 // Empty string if AGAVE can load this session; otherwise a user-facing explanation of why not
-// (multiple sources/scenes, manifests, no image at all).
+// (unresolved collection or no image at all).
 std::string
 unsupportedReason(const Session& session);
 
@@ -127,5 +140,17 @@ sliceIndexFromPosition(float position, int axisSize);
 // Percent-decode (%XX). If plusIsSpace, '+' becomes a space (form encoding).
 std::string
 percentDecode(const std::string& s, bool plusIsSpace = false);
+
+// Apply Vol-E's levels-slider conversion. Missing levels use Vol-E's [35, 140, 255] default.
+GammaSettings
+gammaFromLevels(const std::optional<std::array<float, 3>>& levels);
+
+// Vol-E's density slider is 0-100 and defaults to 50 when omitted.
+float
+densityPercent(const Session& session);
+
+// Convert Vol-E's 0-100 brightness slider (default 70) to AGAVE's camera exposure.
+float
+cameraExposureFromBrightness(const Session& session);
 
 } // namespace vole

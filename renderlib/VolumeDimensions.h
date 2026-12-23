@@ -66,3 +66,8 @@ struct MultiscaleDims
 
   VolumeDimensions getVolumeDimensions() const;
 };
+
+// Return the first level whose full volume fits the 1 GiB Auto budget.
+// Levels are ordered from finest to coarsest; fall back to the coarsest.
+int
+chooseAutoResolutionLevel(const std::vector<MultiscaleDims>& levels, uint32_t channelCount);

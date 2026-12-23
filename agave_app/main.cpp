@@ -125,21 +125,6 @@ customMessageHandler(QtMsgType type, const QMessageLogContext& context, const QS
   }
 }
 
-std::string
-getUrlToOpen(const QUrl& agaveUrl)
-{
-  if (agaveUrl.isValid()) {
-    QUrlQuery query(agaveUrl);
-    if (query.hasQueryItem("url")) {
-      std::string fileToOpen = query.queryItemValue("url").toStdString();
-      return fileToOpen;
-    }
-  }
-  QString urlString = agaveUrl.toString();
-  LOG_WARNING << "Received invalid url/file path: " << urlString.toStdString();
-  return "";
-}
-
 // Platform-appropriate cache directory for AGAVE's volume cache. Cache files
 // are not user data, so the location is fixed (not user-configurable) and
 // resolved once at startup, the same way the assets path is.
@@ -172,9 +157,10 @@ public:
       // This is how MacOS sends file open events, e.g. from a registered agave:// url handler
       QFileOpenEvent* openEvent = static_cast<QFileOpenEvent*>(event);
       QUrl url = openEvent->url();
-      std::string fileToOpen = getUrlToOpen(url);
-      if (!fileToOpen.empty()) {
-        m_gui->open(fileToOpen);
+      if (m_gui && url.scheme() == "agave") {
+        m_gui->openVoleLink(url.toString(QUrl::FullyEncoded).toStdString());
+      } else if (m_gui && !openEvent->file().isEmpty()) {
+        m_gui->open(openEvent->file().toStdString());
       } else {
         QString urlString = url.toString();
         LOG_WARNING << "Received QFileOpenEvent with invalid url/file path: " << urlString.toStdString();
@@ -304,11 +290,7 @@ main(int argc, char* argv[])
     QString fileInput = parser.value(loadOption);
     std::string fileToLoad;
     static const QString kAgaveUrlPrefix("agave://");
-    if (fileInput.startsWith(kAgaveUrlPrefix)) {
-      fileToLoad = getUrlToOpen(QUrl(fileInput));
-    } else {
-      fileToLoad = fileInput.toStdString();
-    }
+    fileToLoad = fileInput.toStdString();
 
     QString appPath = QCoreApplication::applicationDirPath();
     std::string appPathStr = appPath.toStdString();
@@ -391,7 +373,11 @@ main(int argc, char* argv[])
       a.setGUI(w.get());
       w->show();
       if (!fileToLoad.empty()) {
-        w->open(fileToLoad);
+        if (fileInput.startsWith(kAgaveUrlPrefix)) {
+          w->openVoleLink(fileToLoad);
+        } else {
+          w->open(fileToLoad);
+        }
       }
       result = a.exec();
       a.setGUI(nullptr);

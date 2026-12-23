@@ -73,9 +73,9 @@ Image3D::render(const CCamera& camera, const Scene* scene, const RenderSettings*
 {
   m_image3d_shader->bind();
 
-  m_image3d_shader->GAMMA_MIN = 0.0;
-  m_image3d_shader->GAMMA_MAX = 1.0;
-  m_image3d_shader->GAMMA_SCALE = 1.3657f;
+  m_image3d_shader->GAMMA_MIN = renderSettings->m_RayMarchSettings.m_GammaMin;
+  m_image3d_shader->GAMMA_MAX = renderSettings->m_RayMarchSettings.m_GammaMax;
+  m_image3d_shader->GAMMA_SCALE = renderSettings->m_RayMarchSettings.m_GammaScale;
   m_image3d_shader->BRIGHTNESS = (1.0f - camera.m_Film.m_Exposure) + 1.0f;
   m_image3d_shader->DENSITY = renderSettings->m_RenderSettings.m_DensityScale / 100.0f;
   m_image3d_shader->maskAlpha = 1.0;
@@ -95,6 +95,8 @@ Image3D::render(const CCamera& camera, const Scene* scene, const RenderSettings*
                  scene->m_volume->sizeZ() * scene->m_volume->physicalSizeZ());
   float maxd = (std::max)(dims.x, (std::max)(dims.y, dims.z));
   glm::vec3 scales(dims.x / maxd, dims.y / maxd, dims.z / maxd);
+  m_image3d_shader->volumeScale = scales;
+  m_image3d_shader->SLICES = static_cast<float>(scene->m_volume->sizeZ());
   // it helps to imagine these transforming the space in reverse order
   // (first translate by 0.5, and then scale)
   glm::mat4 mm = glm::scale(glm::mat4(1.0f), scales);

@@ -17,6 +17,7 @@ layout(set = 0, binding = 0, std140) uniform VolumeParams
   vec4 lutMin;
   vec4 lutMax;
   vec4 background;
+  vec4 volumeScaleSlices;
 }
 u;
 
@@ -110,18 +111,19 @@ vec4
 integrateVolume(vec3 eyeOrigin, vec3 eyeDir, float tnear, float tfar)
 {
   vec4 accum = vec4(0.0);
-  int steps = clamp(int(u.aabbMaxSteps.w + 0.5), 1, 768);
-  float stepSize = 1.0 / float(steps);
-  float jitterSeed = u.colorParams.y;
-  float jitter =
-    (rand(eyeDir.xy + gl_FragCoord.xy + vec2(jitterSeed, jitterSeed * 1.6180339)) - 0.5) * stepSize;
-  float t = max(tnear, 0.0) + jitter;
-  float sampleScale = 0.5 * 512.0 / float(steps);
+  const int maxSteps = 512;
+  float scaledSteps = u.aabbMaxSteps.w * length(eyeDir.xyz / u.volumeScaleSlices.xyz);
+  float csteps = clamp(scaledSteps, 1.0, float(maxSteps));
+  float invstep = (tfar - tnear) / csteps;
+  float r = (u.volumeScaleSlices.w == 1.0) ? 0.0 : rand(eyeDir.xy);
+  float tstep = invstep;
+  float tfarsurf = r * tstep;
+  float overflow = mod((tfarsurf - tfar), tstep);
+  float t = tnear + overflow;
+  t += r * tstep;
+  float sampleScale = 0.5 * float(maxSteps) / csteps;
 
-  for (int i = 0; i < 768; ++i) {
-    if (i >= steps || t > tfar || accum.a >= 0.995) {
-      break;
-    }
+  for (int i = 0; i < maxSteps; ++i) {
 
     vec3 pos = eyeOrigin + eyeDir * t;
     vec4 color = sampleVolume(pos);
@@ -133,7 +135,10 @@ integrateVolume(vec3 eyeOrigin, vec3 eyeDir, float tnear, float tfar)
 
     accum.rgb += (1.0 - accum.a) * color.rgb;
     accum.a += (1.0 - accum.a) * color.a;
-    t += stepSize;
+    t += tstep;
+    if (t > tfar || accum.a > 1.0) {
+      break;
+    }
   }
 
   return accum;

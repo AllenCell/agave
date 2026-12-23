@@ -161,6 +161,7 @@ struct ViewerState
   std::vector<ChannelSettings_V1> channels; // m_channels
 
   float density = 50.0f;
+  std::array<float, 3> gamma = { 0.0f, 1.0f, 1.3657f }; // raymarch min, max, exponent
   bool interpolate = true;
 
   // lighting
@@ -172,16 +173,15 @@ struct ViewerState
   {
     return datasets == other.datasets && volumeEntries == other.volumeEntries &&
            selectedVolumeEntry == other.selectedVolumeEntry && autoResolution == other.autoResolution &&
-           version == other.version &&
-           rendererType == other.rendererType &&
-           sliceIndices == other.sliceIndices && pathTracer == other.pathTracer &&
-           timeline == other.timeline && clipRegion == other.clipRegion && clipPlane == other.clipPlane &&
-           scale == other.scale && flipAxis == other.flipAxis && camera == other.camera &&
-           backgroundColor == other.backgroundColor && boundingBoxColor == other.boundingBoxColor &&
-           showBoundingBox == other.showBoundingBox && showScaleBar == other.showScaleBar &&
-           showTimeStamp == other.showTimeStamp && timeStampFormat == other.timeStampFormat &&
-           channels == other.channels && density == other.density && lights == other.lights &&
-           capture == other.capture && interpolate == other.interpolate;
+           version == other.version && rendererType == other.rendererType && sliceIndices == other.sliceIndices &&
+           pathTracer == other.pathTracer && timeline == other.timeline && clipRegion == other.clipRegion &&
+           clipPlane == other.clipPlane && scale == other.scale && flipAxis == other.flipAxis &&
+           camera == other.camera && backgroundColor == other.backgroundColor &&
+           boundingBoxColor == other.boundingBoxColor && showBoundingBox == other.showBoundingBox &&
+           showScaleBar == other.showScaleBar && showTimeStamp == other.showTimeStamp &&
+           timeStampFormat == other.timeStampFormat && channels == other.channels && density == other.density &&
+           gamma == other.gamma && lights == other.lights && capture == other.capture &&
+           interpolate == other.interpolate;
   }
   NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(ViewerState,
                                               datasets,
@@ -203,6 +203,7 @@ struct ViewerState
                                               showBoundingBox,
                                               channels,
                                               density,
+                                              gamma,
                                               interpolate,
                                               lights,
                                               capture,

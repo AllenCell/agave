@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
 
 #include "renderlib/VoleState.h"
 
@@ -8,9 +9,10 @@ TEST_CASE("Vol-E URL parsing", "[voleState]")
 {
   SECTION("single image with settings")
   {
-    auto s = vole::parseUrl("https://vole.allencell.org/viewer?url=https://example.com/a%20b.ome.zarr&t=3&bgcol=ff0000"
-                            "&bb=1&bbcol=00ff00&dens=40&reg=0:0.5,0:1,0.25:0.75&c0=ven:1,col:0000ff,lut:p50:p99"
-                            "&c1=ven:0,ram:100:2000&view=Z&cam=pos:1:2:3,fov:40&mode=pathtrace&bright=80&slice=0.25,0.5,1");
+    auto s = vole::parseUrl(
+      "https://vole.allencell.org/viewer?url=https://example.com/a%20b.ome.zarr&t=3&bgcol=ff0000"
+      "&bb=1&bbcol=00ff00&dens=40&reg=0:0.5,0:1,0.25:0.75&c0=ven:1,col:0000ff,lut:p50:p99"
+      "&c1=ven:0,ram:100:2000&view=Z&cam=pos:1:2:3,fov:40&mode=pathtrace&bright=80&slice=0.25,0.5,1&lvl=0,128,255");
     REQUIRE(vole::unsupportedReason(s).empty());
     REQUIRE(vole::imageUrl(s) == "https://example.com/a%20b.ome.zarr");
     REQUIRE(*s.time == 3);
@@ -36,6 +38,7 @@ TEST_CASE("Vol-E URL parsing", "[voleState]")
     REQUIRE(*s.camera->fov == 40.0f);
     REQUIRE(*s.viewMode == vole::ViewMode::Z);
     REQUIRE(s.camera->position.value()[2] == 3.0f);
+    REQUIRE(s.levels.value()[1] == 128.0f);
     REQUIRE(s.ignoredSettings.empty());
   }
 
@@ -46,24 +49,38 @@ TEST_CASE("Vol-E URL parsing", "[voleState]")
     REQUIRE(vole::imageUrl(s) == "https://example.com/a.zarr");
   }
 
-  SECTION("multiple sources are rejected")
+  SECTION("multiple sources are preserved")
   {
     auto s = vole::parseUrl("?url=https://a.com/x.zarr,https://b.com/y.zarr");
     REQUIRE(s.scenes.size() == 1);
     REQUIRE(s.scenes[0].size() == 2);
-    REQUIRE_FALSE(vole::unsupportedReason(s).empty());
+    REQUIRE(vole::unsupportedReason(s).empty());
   }
 
-  SECTION("multiple scenes are rejected")
+  SECTION("multiple scenes and selected scene are preserved")
   {
-    auto s = vole::parseUrl("?url=https://a.com/x.zarr+https://b.com/y.zarr");
+    auto s = vole::parseUrl("agave://viewer?url=https://a.com/x.zarr+https://b.com/y.zarr&scene=1&esl=1&scl=2");
     REQUIRE(s.scenes.size() == 2);
-    REQUIRE_FALSE(vole::unsupportedReason(s).empty());
+    REQUIRE(s.selectedScene == 1);
+    REQUIRE(s.useExactScaleLevel == true);
+    REQUIRE(s.scaleLevelIndex == 2);
+    REQUIRE(vole::unsupportedReason(s).empty());
+  }
+
+  SECTION("current scale is preserved without exact-scale mode")
+  {
+    auto s = vole::parseUrl("agave://?url=https://a.com/x.zarr&scl=2");
+    REQUIRE(s.scaleLevelIndex == 2);
+    REQUIRE_FALSE(s.useExactScaleLevel.has_value());
   }
 
   SECTION("manifest and missing url are rejected")
   {
-    REQUIRE_FALSE(vole::unsupportedReason(vole::parseUrl("?manifest=https://a.com/m.json")).empty());
+    auto manifest = vole::parseUrl("agave://viewer?manifest=https%3A%2F%2Fa.com%2Fm.json&scene=1");
+    REQUIRE(manifest.manifestUrl == "https://a.com/m.json");
+    REQUIRE(manifest.selectedScene == 1);
+    REQUIRE_FALSE(vole::unsupportedReason(manifest).empty());
+    REQUIRE_FALSE(vole::unsupportedReason(vole::parseUrl("agave://viewer?collectionid=local-only")).empty());
     REQUIRE_FALSE(vole::unsupportedReason(vole::parseUrl("?t=1")).empty());
     REQUIRE_THROWS(vole::parseUrl("https://example.com/not-a-vole-link"));
   }
@@ -75,6 +92,32 @@ TEST_CASE("Vol-E URL parsing", "[voleState]")
     REQUIRE(s.channelsByIndex.at(2).lut.value()[1].value == 200.0f);
     REQUIRE(s.channelsByIndex.at(2).color.value()[1] == 1.0f);
   }
+}
+
+TEST_CASE("Vol-E levels conversion", "[voleState]")
+{
+  const auto defaults = vole::gammaFromLevels(std::nullopt);
+  REQUIRE(defaults.min == 35.0f / 255.0f);
+  REQUIRE(defaults.max == 1.0f);
+  REQUIRE(defaults.scale == Catch::Approx(4.0f * (105.0f / 220.0f) * (105.0f / 220.0f)));
+
+  const auto explicitLevels = vole::gammaFromLevels(std::array<float, 3>{ 0.0f, 128.0f, 255.0f });
+  REQUIRE(explicitLevels.min == 0.0f);
+  REQUIRE(explicitLevels.max == 1.0f);
+  REQUIRE(explicitLevels.scale == 1.0f);
+}
+
+TEST_CASE("Vol-E density defaults and explicit values", "[voleState]")
+{
+  REQUIRE(vole::densityPercent(vole::parseUrl("agave://?url=https://a.com/x.zarr")) == 50.0f);
+  REQUIRE(vole::densityPercent(vole::parseUrl("agave://?url=https://a.com/x.zarr&dens=73")) == 73.0f);
+  REQUIRE(vole::densityPercent(vole::parseUrl("agave://?url=https://a.com/x.zarr&dens=0")) == 0.0f);
+  REQUIRE(vole::cameraExposureFromBrightness(vole::parseUrl("agave://?url=https://a.com/x.zarr")) ==
+          Catch::Approx(0.4f));
+  REQUIRE(vole::cameraExposureFromBrightness(vole::parseUrl("agave://?url=https://a.com/x.zarr&bright=30")) ==
+          Catch::Approx(-0.4f));
+  REQUIRE(vole::cameraExposureFromBrightness(vole::parseUrl("agave://?url=https://a.com/x.zarr&bright=0")) == -1.0f);
+  REQUIRE(vole::cameraExposureFromBrightness(vole::parseUrl("agave://?url=https://a.com/x.zarr&bright=100")) == 1.0f);
 }
 
 TEST_CASE("Vol-E JSON parsing", "[voleState]")
@@ -113,7 +156,16 @@ TEST_CASE("Vol-E JSON parsing", "[voleState]")
   SECTION("multi-source json")
   {
     auto multi = vole::parseJson(nlohmann::json::parse(R"({"scenes": [["https://a.com/x", "https://b.com/y"]]})"));
-    REQUIRE_FALSE(vole::unsupportedReason(multi).empty());
+    REQUIRE(vole::unsupportedReason(multi).empty());
+  }
+  SECTION("manifest metadata")
+  {
+    auto manifest = vole::parseJson(nlohmann::json::parse(
+      R"({"scenes":["https://a.com/x",["https://b.com/y","https://c.com/z"]],"meta":[{"name":"one"},{"name":"two"}]})"));
+    REQUIRE(manifest.scenes.size() == 2);
+    REQUIRE(manifest.scenes[1].size() == 2);
+    REQUIRE(manifest.metadata.size() == 2);
+    REQUIRE(manifest.metadata[1]["name"] == "two");
   }
   SECTION("no scenes")
   {

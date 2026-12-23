@@ -13,6 +13,7 @@
 #include <QListView>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStandardItemModel>
 #include <QStyledItemDelegate>
@@ -26,7 +27,7 @@ LoadDialog::LoadDialog(std::string path, const std::vector<MultiscaleDims>& dims
   m_reader = FileReader::getReader(path);
   mPath = path;
   mDims = dims;
-  mSelectedLevel = 0;
+  mSelectedLevel = chooseAutoResolutionLevel(dims, static_cast<uint32_t>(dims.front().sizeC()));
   mScene = scene;
 
   std::string title;
@@ -68,7 +69,7 @@ LoadDialog::LoadDialog(std::string path, const std::vector<MultiscaleDims>& dims
 
   m_TimeSlider = new QIntSlider();
   m_TimeSlider->setSpinnerKeyboardTracking(true);
-  int maxt = dims[0].sizeT();
+  int maxt = dims[mSelectedLevel].sizeT();
   if (maxt > 1) {
     m_TimeSlider->setRange(0, maxt - 1);
   } else {
@@ -82,7 +83,7 @@ LoadDialog::LoadDialog(std::string path, const std::vector<MultiscaleDims>& dims
 
   mChannelsSection = new Section("Channels", 0);
   mChannels = new QListWidget(this);
-  populateChannels(0);
+  populateChannels(mSelectedLevel);
   auto chseclo = new QVBoxLayout();
   chseclo->setContentsMargins(0, 0, 0, 0);
   chseclo->setSpacing(0);
@@ -143,6 +144,10 @@ LoadDialog::LoadDialog(std::string path, const std::vector<MultiscaleDims>& dims
   mMemoryEstimateLabel->setFont(font);
 
   updateMultiresolutionLevel(mSelectedLevel);
+  {
+    const QSignalBlocker blocker(mMultiresolutionInput);
+    mMultiresolutionInput->setCurrentIndex(mSelectedLevel);
+  }
 
   m_keepSettingsCheckbox = new QCheckBox(this);
   m_keepSettingsCheckbox->setChecked(true);
@@ -206,7 +211,16 @@ LoadDialog::updateScene(int value)
 {
   mScene = value;
   mDims = m_reader->loadMultiscaleDims(mPath, mScene);
+  if (mDims.empty()) {
+    return;
+  }
   updateMultiresolutionInput();
+  const int level = chooseAutoResolutionLevel(mDims, static_cast<uint32_t>(mDims.front().sizeC()));
+  updateMultiresolutionLevel(level);
+  {
+    const QSignalBlocker blocker(mMultiresolutionInput);
+    mMultiresolutionInput->setCurrentIndex(level);
+  }
 }
 
 void
@@ -261,7 +275,7 @@ LoadDialog::updateMultiresolutionLevel(int level)
 
   int t = m_TimeSlider->value();
   // maintain a t value at same percentage of total.
-  float pct = (float)t / (float)m_TimeSlider->maximum();
+  float pct = m_TimeSlider->maximum() > 0 ? (float)t / (float)m_TimeSlider->maximum() : 0.0f;
   int maxt = d.sizeT();
   m_TimeSlider->setRange(0, maxt - 1);
   m_TimeSlider->setValue(pct * (maxt - 1));

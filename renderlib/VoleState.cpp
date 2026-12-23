@@ -186,11 +186,12 @@ decodeUntil(const std::string& s, Cond done)
 std::vector<std::vector<std::string>>
 parseImageUrlParam(const std::string& raw)
 {
-  const std::string decodedScenes =
-    decodeUntil(raw, [](const std::string& u) { return u.find('+') != std::string::npos || u.find(',') != std::string::npos; });
+  const std::string decodedScenes = decodeUntil(
+    raw, [](const std::string& u) { return u.find('+') != std::string::npos || u.find(',') != std::string::npos; });
   std::vector<std::vector<std::string>> scenes;
   for (const std::string& scene : split(decodedScenes, '+')) {
-    const std::string decodedSources = decodeUntil(scene, [](const std::string& u) { return u.find(',') != std::string::npos; });
+    const std::string decodedSources =
+      decodeUntil(scene, [](const std::string& u) { return u.find(',') != std::string::npos; });
     std::vector<std::string> sources;
     for (const std::string& src : split(decodedSources, ',')) {
       sources.push_back(decodeUntil(src, [](const std::string&) { return false; }));
@@ -220,12 +221,9 @@ parseKeyValueList(const std::string& data)
 
 // Viewer-level settings that Vol-E has and AGAVE does not apply (yet).
 const std::vector<std::pair<std::string, std::string>> kIgnoredViewerKeys = {
-  { "mask", "mask opacity" },
-  { "axes", "axes helper" },
-  { "rot", "autorotate" },
-  { "lvl", "levels" },
-  { "scm", "single channel mode" },
-  { "esl", "exact scale level" },
+  { "mask", "mask opacity" },       { "image", "image type" },         { "axes", "axes helper" },
+  { "rot", "autorotate" },          { "fps", "target frame rate" },    { "interp", "interpolation" },
+  { "scm", "single channel mode" }, { "sci", "single channel index" }, { "msgorigin", "browser message origin" },
 };
 
 std::optional<float>
@@ -547,8 +545,11 @@ parseUrl(const std::string& voleUrl)
   };
 
   Session s;
-  if (raw.count("manifest") || raw.count("collectionid")) {
+  if (raw.count("manifest") || (raw.count("collectionid") && !raw.count("url"))) {
     s.unresolvedSource = true;
+  }
+  if (auto v = decoded("manifest")) {
+    s.manifestUrl = *v;
   }
   if (auto it = raw.find("url"); it != raw.end() && !it->second.empty()) {
     s.scenes = parseImageUrlParam(it->second);
@@ -556,6 +557,15 @@ parseUrl(const std::string& voleUrl)
 
   if (auto v = decoded("t")) {
     s.time = parseInt(*v);
+  }
+  if (auto v = decoded("scene")) {
+    s.selectedScene = parseInt(*v);
+  }
+  if (auto v = decoded("esl")) {
+    s.useExactScaleLevel = parseBool(*v);
+  }
+  if (auto v = decoded("scl")) {
+    s.scaleLevelIndex = parseInt(*v);
   }
   if (auto v = decoded("bgcol")) {
     s.backgroundColor = parseHexColor(*v);
@@ -568,6 +578,9 @@ parseUrl(const std::string& voleUrl)
   }
   if (auto v = decoded("dens")) {
     s.density = parseFloat(*v);
+  }
+  if (auto v = decoded("lvl")) {
+    s.levels = parseVec3(*v, ',');
   }
   if (auto v = decoded("reg")) {
     s.region = parseRegionString(*v);
@@ -651,6 +664,11 @@ parseJson(const nlohmann::json& doc)
   } else if (doc.contains("scenes") && doc["scenes"].is_string()) {
     s.scenes.push_back({ doc["scenes"].get<std::string>() });
   }
+  if (doc.contains("meta") && doc["meta"].is_array()) {
+    for (const auto& metadata : doc["meta"]) {
+      s.metadata.push_back(metadata);
+    }
+  }
   if (doc.contains("manifest") || doc.contains("collectionid")) {
     s.unresolvedSource = true;
   }
@@ -658,6 +676,19 @@ parseJson(const nlohmann::json& doc)
   if (doc.contains("t")) {
     if (auto t = jsonFloat(doc["t"])) {
       s.time = static_cast<int>(*t);
+    }
+  }
+  if (doc.contains("scene")) {
+    if (auto scene = jsonFloat(doc["scene"])) {
+      s.selectedScene = static_cast<int>(*scene);
+    }
+  }
+  if (doc.contains("esl")) {
+    s.useExactScaleLevel = jsonBool(doc["esl"]);
+  }
+  if (doc.contains("scl")) {
+    if (auto level = jsonFloat(doc["scl"])) {
+      s.scaleLevelIndex = static_cast<int>(*level);
     }
   }
   if (doc.contains("bgcol") && doc["bgcol"].is_string()) {
@@ -671,6 +702,9 @@ parseJson(const nlohmann::json& doc)
   }
   if (doc.contains("dens")) {
     s.density = jsonFloat(doc["dens"]);
+  }
+  if (doc.contains("lvl")) {
+    s.levels = jsonVec3(doc["lvl"]);
   }
   if (doc.contains("reg") && doc["reg"].is_array() && doc["reg"].size() == 3) {
     std::array<std::array<float, 2>, 3> r;
@@ -735,19 +769,21 @@ std::string
 unsupportedReason(const Session& session)
 {
   if (session.unresolvedSource) {
-    return "This Vol-E link refers to a manifest or a locally stored collection of images, which AGAVE cannot "
-           "resolve. Open the link in Vol-E, or use a link that contains the image URL directly.";
+    return "This Vol-E link refers to a browser-local collection of images. AGAVE cannot access Vol-E browser storage. "
+           "Use a link containing image URLs or a remotely accessible manifest.";
   }
-  if (session.scenes.empty() || session.scenes[0].empty() || session.scenes[0][0].empty()) {
+  if (session.scenes.empty()) {
     return "No image URL was found in the Vol-E data.";
   }
-  if (session.scenes.size() > 1) {
-    return "This Vol-E data contains " + std::to_string(session.scenes.size()) +
-           " separate images (a multi-scene collection). AGAVE does not support multiple image sources yet.";
+  if (session.selectedScene &&
+      (*session.selectedScene < 0 ||
+       (session.scenes.size() > 1 && static_cast<size_t>(*session.selectedScene) >= session.scenes.size()))) {
+    return "The selected Vol-E scene is outside the collection.";
   }
-  if (session.scenes[0].size() > 1) {
-    return "This Vol-E data combines " + std::to_string(session.scenes[0].size()) +
-           " image sources into one volume. AGAVE does not support multiple image sources yet.";
+  for (const auto& scene : session.scenes) {
+    if (scene.empty() || std::any_of(scene.begin(), scene.end(), [](const std::string& url) { return url.empty(); })) {
+      return "A Vol-E scene has no image URL.";
+    }
   }
   return std::string();
 }
@@ -768,6 +804,37 @@ findChannel(const Session& session, int index, const std::string& name)
     return &it->second;
   }
   return nullptr;
+}
+
+GammaSettings
+gammaFromLevels(const std::optional<std::array<float, 3>>& levels)
+{
+  const auto values = levels.value_or(std::array<float, 3>{ 35.0f, 140.0f, 255.0f });
+  float min = values[0];
+  float mid = values[1];
+  float max = values[2];
+  if (mid < min || mid > max) {
+    mid = 0.5f * (min + max);
+  }
+  min /= 255.0f;
+  mid /= 255.0f;
+  max /= 255.0f;
+  const float range = max - min;
+  const float position = range > 0.0f ? (mid - min) / range : 0.5f;
+  const float scale = (mid - 0.5f) * (mid - 0.5f) < 0.0005f ? 1.0f : 4.0f * position * position;
+  return { min, max, scale };
+}
+
+float
+densityPercent(const Session& session)
+{
+  return session.density.value_or(50.0f);
+}
+
+float
+cameraExposureFromBrightness(const Session& session)
+{
+  return 2.0f * std::clamp(session.brightness.value_or(70.0f), 0.0f, 100.0f) / 100.0f - 1.0f;
 }
 
 bool

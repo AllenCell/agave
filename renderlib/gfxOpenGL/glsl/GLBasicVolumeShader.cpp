@@ -46,6 +46,8 @@ GLBasicVolumeShader::GLBasicVolumeShader()
   uProjectionMatrix = uniformLocation("projectionMatrix");
 
   uBreakSteps = uniformLocation("BREAK_STEPS");
+  uVolumeScale = uniformLocation("volumeScale");
+  uSlices = uniformLocation("SLICES");
   uAABBClipMin = uniformLocation("AABB_CLIP_MIN");
   uAABBClipMax = uniformLocation("AABB_CLIP_MAX");
   uFlipVolumeAxes = uniformLocation("flipVolumeAxes");
@@ -134,6 +136,8 @@ GLBasicVolumeShader::setShadingUniforms()
   glUniform1f(uIsPerspective, isPerspective);
   glUniform1f(uOrthoScale, orthoScale);
   glUniform1i(uBreakSteps, BREAK_STEPS);
+  glUniform3fv(uVolumeScale, 1, glm::value_ptr(volumeScale));
+  glUniform1f(uSlices, SLICES);
   // axis aligned clip planes
   glUniform3fv(uAABBClipMin, 1, glm::value_ptr(AABB_CLIP_MIN));
   glUniform3fv(uAABBClipMax, 1, glm::value_ptr(AABB_CLIP_MAX));
