@@ -41,6 +41,9 @@
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLineEdit>
+#include <QLabel>
+#include <QSignalBlocker>
+#include <QVBoxLayout>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -502,6 +505,19 @@ agaveGui::createDockWindows()
   m_timelinedock->setAllowedAreas(Qt::AllDockWidgetAreas);
   addDockWidget(Qt::RightDockWidgetArea, m_timelinedock);
   m_timelinedock->setVisible(false); // hide by default
+
+  m_volumeEntryDock = new QDockWidget(tr("Volume entries"), this);
+  auto* entryWidget = new QWidget(m_volumeEntryDock);
+  auto* entryLayout = new QVBoxLayout(entryWidget);
+  m_volumeEntryLabel = new QLabel(tr("Entry 1 of 1"), entryWidget);
+  m_volumeEntrySlider = new QSlider(Qt::Horizontal, entryWidget);
+  m_volumeEntrySlider->setRange(0, 0);
+  entryLayout->addWidget(m_volumeEntryLabel);
+  entryLayout->addWidget(m_volumeEntrySlider);
+  m_volumeEntryDock->setWidget(entryWidget);
+  addDockWidget(Qt::RightDockWidgetArea, m_volumeEntryDock);
+  m_volumeEntryDock->setVisible(false);
+  connect(m_volumeEntrySlider, &QSlider::valueChanged, this, &agaveGui::selectVolumeEntry);
 
   m_slicedock = new SliceDockWidget(this);
   m_slicedock->setAllowedAreas(Qt::AllDockWidgetAreas);
@@ -1097,6 +1113,24 @@ agaveGui::saveJson()
 }
 
 void
+agaveGui::refreshVolumeEntryControl()
+{
+  if (!m_volumeEntrySlider || m_volumeEntries.empty()) {
+    return;
+  }
+  const QSignalBlocker blocker(m_volumeEntrySlider);
+  m_volumeEntrySlider->setRange(0, static_cast<int>(m_volumeEntries.size()) - 1);
+  m_volumeEntrySlider->setValue(static_cast<int>(m_selectedVolumeEntry));
+  const auto& entry = m_volumeEntries[m_selectedVolumeEntry];
+  m_volumeEntryLabel->setText(tr("Entry %1 of %2: %3")
+                                .arg(m_selectedVolumeEntry + 1)
+                                .arg(static_cast<int>(m_volumeEntries.size()))
+                                .arg(entry.name.empty() ? QString::fromStdString(m_loadSpec.getFilename())
+                                                        : QString::fromStdString(entry.name)));
+  m_volumeEntryDock->setVisible(m_volumeEntries.size() > 1);
+}
+
+void
 agaveGui::onImageLoaded(std::shared_ptr<ImageXYZC> image,
                         const LoadSpec& loadSpec,
                         const VolumeDimensions& dims,
@@ -1115,6 +1149,7 @@ agaveGui::onImageLoaded(std::shared_ptr<ImageXYZC> image,
     m_volumeEntries = { std::move(entry) };
     m_selectedVolumeEntry = 0;
   }
+  refreshVolumeEntryControl();
 
   if (vs) {
     // make sure that ViewerState is consistent with loaded file
@@ -1303,7 +1338,54 @@ agaveGui::open(const std::string& file, const Serialize::ViewerState* vs, bool i
     return false;
   }
   onImageLoaded(image, loadSpec, dims, vs, reader, keepCurrentUISettings);
+  if (!vs && numScenes > 1) {
+    std::vector<Serialize::VolumeEntry> entries;
+    entries.reserve(numScenes);
+    const auto selectedLevel = std::find_if(multiscaledims.begin(), multiscaledims.end(), [&](const MultiscaleDims& level) {
+      return level.path == loadSpec.subpath;
+    });
+    const size_t levelIndex = selectedLevel == multiscaledims.end()
+                                ? 0
+                                : static_cast<size_t>(std::distance(multiscaledims.begin(), selectedLevel));
+    for (int scene = 0; scene < numScenes; ++scene) {
+      const auto sceneLevels = reader->loadMultiscaleDims(file, static_cast<uint32_t>(scene));
+      if (sceneLevels.empty()) {
+        continue;
+      }
+      LoadSpec sceneSpec = loadSpec;
+      sceneSpec.scene = static_cast<uint32_t>(scene);
+      sceneSpec.subpath = sceneLevels[std::min(levelIndex, sceneLevels.size() - 1)].path;
+      Serialize::VolumeEntry entry;
+      entry.name = "Scene " + std::to_string(scene);
+      entry.sources.push_back(fromLoadSpec(sceneSpec));
+      entries.push_back(std::move(entry));
+    }
+    if (!entries.empty()) {
+      m_volumeEntries = std::move(entries);
+      m_selectedVolumeEntry = static_cast<uint32_t>(std::min<int>(sceneToLoad, m_volumeEntries.size() - 1));
+      refreshVolumeEntryControl();
+    }
+  }
   return true;
+}
+
+void
+agaveGui::selectVolumeEntry(int index)
+{
+  if (index < 0 || static_cast<size_t>(index) >= m_volumeEntries.size() ||
+      static_cast<uint32_t>(index) == m_selectedVolumeEntry) {
+    return;
+  }
+  const auto entries = m_volumeEntries;
+  const uint32_t previous = m_selectedVolumeEntry;
+  if (openVolumeEntry(entries[static_cast<size_t>(index)])) {
+    m_volumeEntries = entries;
+    m_selectedVolumeEntry = static_cast<uint32_t>(index);
+  } else {
+    m_volumeEntries = entries;
+    m_selectedVolumeEntry = previous;
+  }
+  refreshVolumeEntryControl();
 }
 
 bool
@@ -1311,9 +1393,6 @@ agaveGui::openVolumeEntry(const Serialize::VolumeEntry& entry, const Serialize::
 {
   if (entry.sources.empty()) {
     return false;
-  }
-  if (entry.sources.size() == 1) {
-    return open(entry.sources.front().url, state, entry.sources.front().isImageSequence);
   }
   std::vector<LoadSpec> specs;
   specs.reserve(entry.sources.size());
@@ -1797,7 +1876,7 @@ agaveGui::viewerStateToApp(const Serialize::ViewerState& v)
   m_renderSettings.m_RenderSettings.m_InterpolatedVolumeSampling = v.interpolate;
 
   // channels
-  for (size_t i = 0; i < m_appScene.m_volume->sizeC(); ++i) {
+  for (size_t i = 0; i < m_appScene.m_volume->sizeC() && i < v.channels.size(); ++i) {
     Serialize::ChannelSettings_V1 ch = v.channels[i];
     m_appScene.m_material.m_enabled[i] = ch.enabled;
 
