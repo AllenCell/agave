@@ -1,0 +1,105 @@
+#include "CombinedVolumeLoader.h"
+
+#include "ImageXYZC.h"
+#include "io/FileReader.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <memory>
+
+namespace {
+bool
+closeSpacing(float a, float b)
+{
+  return std::isfinite(a) && std::isfinite(b) &&
+         std::abs(a - b) <= 0.0001f * std::max(std::abs(a), std::abs(b));
+}
+}
+
+CombinedVolumeResult
+loadCombinedVolume(const std::vector<LoadSpec>& sources)
+{
+  CombinedVolumeResult result;
+  if (sources.empty()) {
+    result.error = "A combined volume must contain at least one source";
+    return result;
+  }
+
+  std::vector<std::shared_ptr<ImageXYZC>> images;
+  images.reserve(sources.size());
+  size_t channelCount = 0;
+  for (const auto& source : sources) {
+    auto image = FileReader::loadAndCache(source);
+    if (!image) {
+      result.error = "Could not load source: " + source.filepath;
+      return result;
+    }
+    if (image->sizeC() == 0) {
+      result.error = "Source contains no channels: " + source.filepath;
+      return result;
+    }
+    if (!images.empty()) {
+      const auto& first = *images.front();
+      if (image->sizeX() != first.sizeX() || image->sizeY() != first.sizeY() ||
+          image->sizeZ() != first.sizeZ() || image->sizeOfElement() != first.sizeOfElement()) {
+        result.error = "Voxel dimensions or data type differ for source: " + source.filepath;
+        return result;
+      }
+      if (!closeSpacing(image->physicalSizeX(), first.physicalSizeX()) ||
+          !closeSpacing(image->physicalSizeY(), first.physicalSizeY()) ||
+          !closeSpacing(image->physicalSizeZ(), first.physicalSizeZ()) ||
+          image->spatialUnits() != first.spatialUnits() ||
+          image->getVolumeAxesFlipped() != first.getVolumeAxesFlipped()) {
+        result.warnings.push_back("Physical voxel spacing, units, or axis orientation differ for source: " +
+                                  source.filepath + ". Channels will be aligned by voxel index.");
+      }
+    }
+    if (channelCount > std::numeric_limits<uint32_t>::max() - image->sizeC()) {
+      result.error = "Combined channel count exceeds the supported limit";
+      return result;
+    }
+    channelCount += image->sizeC();
+    images.push_back(std::move(image));
+  }
+
+  const auto& first = *images.front();
+  if (first.sizeOfChannel() > std::numeric_limits<size_t>::max() / channelCount) {
+    result.error = "Combined image size exceeds addressable memory";
+    return result;
+  }
+  auto bytes = std::make_unique<uint8_t[]>(first.sizeOfChannel() * channelCount);
+  std::vector<std::string> names;
+  names.reserve(channelCount);
+  size_t destinationChannel = 0;
+  for (size_t sourceIndex = 0; sourceIndex < images.size(); ++sourceIndex) {
+    const auto& image = *images[sourceIndex];
+    for (size_t channel = 0; channel < image.sizeC(); ++channel) {
+      std::memcpy(bytes.get() + destinationChannel * first.sizeOfChannel(),
+                  image.ptr(channel),
+                  first.sizeOfChannel());
+      names.push_back(image.channel(static_cast<uint32_t>(channel))->m_name);
+      ++destinationChannel;
+    }
+  }
+
+  ImageXYZC* combinedRaw = new ImageXYZC(static_cast<uint32_t>(first.sizeX()),
+                                                            static_cast<uint32_t>(first.sizeY()),
+                                                            static_cast<uint32_t>(first.sizeZ()),
+                                                            static_cast<uint32_t>(channelCount),
+                                                            static_cast<uint32_t>(first.sizeOfElement() * 8),
+                                                            bytes.get(),
+                                                            first.physicalSizeX(),
+                                                            first.physicalSizeY(),
+                                                            first.physicalSizeZ(),
+                                                            first.spatialUnits());
+  bytes.release();
+  auto combined = std::shared_ptr<ImageXYZC>(combinedRaw);
+  combined->setVolumeAxesFlipped(first.getVolumeAxesFlipped().x,
+                                 first.getVolumeAxesFlipped().y,
+                                 first.getVolumeAxesFlipped().z);
+  combined->setChannelNames(names);
+  result.image = std::move(combined);
+  return result;
+}
