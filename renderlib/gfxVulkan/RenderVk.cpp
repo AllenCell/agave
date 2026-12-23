@@ -213,6 +213,7 @@ RenderVk::render(const CCamera& camera)
     m_internalFramebuffer = std::make_unique<Framebuffer>(m_backend, desc);
   }
 
+  m_internalFramebuffer->clear(backgroundClearColor());
   renderToFramebuffer(camera, *m_internalFramebuffer);
 }
 
