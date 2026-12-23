@@ -290,6 +290,7 @@ RenderVkPT::render(const CCamera& camera)
     m_displayFramebuffer = std::make_unique<Framebuffer>(m_backend, desc);
   }
 
+  m_displayFramebuffer->clear(backgroundClearColor());
   renderToFramebufferPT(camera, *m_displayFramebuffer);
 }
 
