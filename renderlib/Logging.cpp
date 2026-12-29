@@ -2,6 +2,7 @@
 
 #include <spdlog/sinks/rotating_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
+#include <spdlog/sinks/base_sink.h>
 
 #include <codecvt>
 #include <filesystem>
@@ -9,6 +10,9 @@
 #include <iostream>
 #include <locale>
 #include <ostream>
+#include <mutex>
+#include <deque>
+#include <unordered_map>
 #if defined(__APPLE__) || defined(__linux__)
 #include <pwd.h>
 #include <unistd.h>
@@ -21,6 +25,79 @@
 
 static std::filesystem::path sLogFileDirectory = "";
 static spdlog::logger* sLogger = nullptr;
+
+namespace {
+class CallbackSink : public spdlog::sinks::base_sink<std::mutex>
+{
+public:
+  Logging::SinkId add(std::function<void(const std::string&)> callback,
+                      spdlog::level::level_enum level,
+                      bool replayHistory)
+  {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    const auto id = ++m_nextId;
+    if (replayHistory) {
+      for (const auto& entry : m_history) {
+        if (entry.first >= level) {
+          callback(entry.second);
+        }
+      }
+    }
+    m_callbacks.emplace(id, Subscriber{ std::move(callback), level });
+    return id;
+  }
+
+  void remove(Logging::SinkId id)
+  {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    m_callbacks.erase(id);
+  }
+
+protected:
+  void sink_it_(const spdlog::details::log_msg& msg) override
+  {
+    spdlog::memory_buf_t formatted;
+    this->formatter_->format(msg, formatted);
+    const std::string line(formatted.data(), formatted.size());
+    if (m_history.size() == 10000) {
+      m_history.pop_front();
+    }
+    m_history.emplace_back(msg.level, line);
+    for (const auto& entry : m_callbacks) {
+      if (msg.level >= entry.second.level) {
+        entry.second.callback(line);
+      }
+    }
+  }
+  void flush_() override {}
+
+private:
+  struct Subscriber
+  {
+    std::function<void(const std::string&)> callback;
+    spdlog::level::level_enum level;
+  };
+  Logging::SinkId m_nextId = 0;
+  std::deque<std::pair<spdlog::level::level_enum, std::string>> m_history;
+  std::unordered_map<Logging::SinkId, Subscriber> m_callbacks;
+};
+
+auto sCallbackSink = std::make_shared<CallbackSink>();
+}
+
+Logging::SinkId
+Logging::AddSink(std::function<void(const std::string&)> callback,
+                 spdlog::level::level_enum level,
+                 bool replayHistory)
+{
+  return sCallbackSink->add(std::move(callback), level, replayHistory);
+}
+
+void
+Logging::RemoveSink(SinkId id)
+{
+  sCallbackSink->remove(id);
+}
 
 void
 Logging::Enable(bool enabled)
@@ -88,7 +165,7 @@ Logging::Init()
     std::make_shared<spdlog::sinks::rotating_file_sink_mt>(logFilePath.string(), MAX_LOG_FILE_SIZE_BYTES, 3);
 
   // unify the two loggers as the default single logger
-  sLogger = new spdlog::logger("agave", { console_sink, file_sink });
+  sLogger = new spdlog::logger("agave", { console_sink, file_sink, sCallbackSink });
   spdlog::set_default_logger(std::shared_ptr<spdlog::logger>(sLogger));
   spdlog::set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%l] %v");
   spdlog::flush_on(spdlog::level::trace);

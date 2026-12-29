@@ -24,6 +24,7 @@
 #include "AppearanceDockWidget.h"
 #include "BffManifest.h"
 #include "CacheSettingsDockWidget.h"
+#include "LogDockWidget.h"
 #include "CameraDockWidget.h"
 #include "Serialize.h"
 #include "SliceDockWidget.h"
@@ -513,6 +514,9 @@ agaveGui::createToolbars()
 void
 agaveGui::createDockWindows()
 {
+  m_logDock = new LogDockWidget(this);
+  addDockWidget(Qt::BottomDockWidgetArea, m_logDock);
+  m_logDock->hide();
   m_cameradock = new QCameraDockWidget(this, &m_qcamera, &m_renderSettings);
   m_cameradock->setAllowedAreas(Qt::AllDockWidgetAreas);
   addDockWidget(Qt::RightDockWidgetArea, m_cameradock);
@@ -568,6 +572,8 @@ agaveGui::createDockWindows()
   m_viewMenu->addAction(m_statisticsDockWidget->toggleViewAction());
   m_viewMenu->addSeparator();
   m_viewMenu->addAction(m_cacheSettingsDockWidget->toggleViewAction());
+  m_viewMenu->addSeparator();
+  m_viewMenu->addAction(m_logDock->toggleViewAction());
 }
 
 QSlider*

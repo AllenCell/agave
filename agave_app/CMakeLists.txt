@@ -46,6 +46,8 @@ target_sources(agaveapp PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/Camera.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/CameraDockWidget.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/CameraDockWidget.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/LogDockWidget.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/LogDockWidget.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/CameraWidget.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/CameraWidget.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/AgaveSettings.cpp"

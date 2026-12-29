@@ -4,6 +4,8 @@
 #include <spdlog/spdlog.h>
 
 #include <sstream>
+#include <functional>
+#include <cstdint>
 
 #define SPDLOG_LOGGER_STREAM(log, lvl)                                                                                 \
   log && (log)->should_log(lvl) &&                                                                                     \
@@ -56,6 +58,14 @@ public:
 #define LOG_FATAL LOG(spdlog::level::critical)
 
 namespace Logging {
+
+using SinkId = uint64_t;
+SinkId
+AddSink(std::function<void(const std::string&)> callback,
+        spdlog::level::level_enum level = spdlog::level::trace,
+        bool replayHistory = false);
+void
+RemoveSink(SinkId id);
 
 // must be called early at app startup to ensure safety.
 void

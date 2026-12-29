@@ -23,6 +23,7 @@ class QStatisticsDockWidget;
 class QTimelineDockWidget;
 class SliceDockWidget;
 class CacheSettingsDockWidget;
+class LogDockWidget;
 class QLabel;
 
 class IFileReader;
@@ -215,6 +216,7 @@ private:
   std::vector<Serialize::VolumeEntry> m_volumeEntries;
   uint32_t m_selectedVolumeEntry = 0;
   QDockWidget* m_volumeEntryDock = nullptr;
+  LogDockWidget* m_logDock = nullptr;
   QSlider* m_volumeEntrySlider = nullptr;
   QLabel* m_volumeEntryLabel = nullptr;
   int m_resolutionLevel = 0;
